@@ -1,0 +1,23 @@
+CARO_SAVE
+VERSION 1
+DIMENSIONS 12 12
+CURRENT_TURN 2
+MOVE_COUNT 3
+STATUS 0
+LAST_MOVE 3 3
+SCORES 0 0 0
+PLAYER1 Player 1
+PLAYER2 Player 2
+BOARD
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . X X . . . . . . .
+. . . . . . . . . . . .
+. . . . . O . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
