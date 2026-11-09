@@ -1,0 +1,23 @@
+CARO_SAVE
+VERSION 1
+DIMENSIONS 12 12
+CURRENT_TURN 2
+MOVE_COUNT 1
+STATUS 0
+LAST_MOVE 0 0
+SCORES 1 0 0
+PLAYER1 Nguyen Van A
+PLAYER2 Tran Thi B
+BOARD
+X . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .
+. . . . . . . . . . . .

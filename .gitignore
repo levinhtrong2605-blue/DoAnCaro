@@ -14,4 +14,11 @@ obj/
 *.tmp
 *.log
 
-saves/*.dat
+saves/*.dat.DS_Store
+.DS_Store
+*/.DS_Store
+.idea/
+*/.idea/
+*.o
+*.out
+demo_app
