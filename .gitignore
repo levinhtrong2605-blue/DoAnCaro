@@ -1,0 +1,17 @@
+*.exe
+*.obj
+*.o
+
+.vs/
+Debug/
+Release/
+x64/
+x86/
+
+bin/
+obj/
+
+*.tmp
+*.log
+
+saves/*.dat
