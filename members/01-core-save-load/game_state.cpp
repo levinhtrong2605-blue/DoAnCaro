@@ -2,6 +2,39 @@
 
 namespace caro::core {
 
+std::string sanitizePlayerName(const std::string& rawName, const std::string& fallback) {
+    std::string cleaned;
+    cleaned.reserve(rawName.size());
+    for (char ch : rawName) {
+        if (ch == '\r' || ch == '\n') {
+            continue;
+        }
+        if (ch == '\t') {
+            cleaned.push_back(' ');
+        } else {
+            cleaned.push_back(ch);
+        }
+    }
+
+    const auto first = cleaned.find_first_not_of(' ');
+    if (first == std::string::npos) {
+        return fallback.empty() ? "Player" : fallback.substr(0, MAX_PLAYER_NAME_LENGTH);
+    }
+    const auto last = cleaned.find_last_not_of(' ');
+    cleaned = cleaned.substr(first, last - first + 1);
+
+    if (cleaned.size() > MAX_PLAYER_NAME_LENGTH) {
+        cleaned.resize(MAX_PLAYER_NAME_LENGTH);
+        const auto trimEnd = cleaned.find_last_not_of(' ');
+        if (trimEnd == std::string::npos) {
+            return fallback.empty() ? "Player" : fallback.substr(0, MAX_PLAYER_NAME_LENGTH);
+        }
+        cleaned.resize(trimEnd + 1);
+    }
+
+    return cleaned;
+}
+
 void initGame(GameState& state, int rows, int cols) {
     if (rows < MIN_BOARD_SIZE || rows > MAX_BOARD_SIZE) {
         rows = DEFAULT_BOARD_SIZE;
@@ -19,12 +52,8 @@ void initGame(GameState& state, int rows, int cols) {
     state.status = GameStatus::Playing;
     state.lastMove = {-1, -1};
 
-    if (state.player1Name.empty()) {
-        state.player1Name = "Player 1";
-    }
-    if (state.player2Name.empty()) {
-        state.player2Name = "Player 2";
-    }
+    state.player1Name = sanitizePlayerName(state.player1Name, "Player 1");
+    state.player2Name = sanitizePlayerName(state.player2Name, "Player 2");
 }
 
 void resetGame(GameState& state) {
@@ -39,6 +68,9 @@ void resetGame(GameState& state) {
     state.moveCount = 0;
     state.status = GameStatus::Playing;
     state.lastMove = {-1, -1};
+
+    state.player1Name = sanitizePlayerName(state.player1Name, "Player 1");
+    state.player2Name = sanitizePlayerName(state.player2Name, "Player 2");
 }
 
 void resetScores(GameState& state) {
@@ -77,6 +109,12 @@ bool isValidGameState(const GameState& state) {
         return false;
     }
 
+    // 2. Kiểm tra tên người chơi không rỗng
+    if (state.player1Name.find_first_not_of(" \t\r\n") == std::string::npos ||
+        state.player2Name.find_first_not_of(" \t\r\n") == std::string::npos) {
+        return false;
+    }
+
     int countX = 0;
     int countO = 0;
 
@@ -91,24 +129,22 @@ bool isValidGameState(const GameState& state) {
             } else if (cell == Cell::O) {
                 countO++;
             } else if (cell != Cell::Empty) {
-                // Giá trị ô cờ không hợp lệ
                 return false;
             }
         }
     }
 
-    // 2. Kiểm tra tính cân bằng nước đi giữa X và O (X luôn đi trước)
-    // countX chỉ có thể bằng countO (lượt kế tiếp là X) hoặc bằng countO + 1 (lượt kế tiếp là O)
+    // 3. Kiểm tra tính cân bằng nước đi giữa X và O (X luôn đi trước)
     if (countX != countO && countX != countO + 1) {
         return false;
     }
 
-    // 3. Kiểm tra số nước đi đã đếm
+    // 4. Kiểm tra số nước đi đã đếm
     if (state.moveCount != (countX + countO)) {
         return false;
     }
 
-    // 4. Nếu ván đang chơi, kiểm tra lượt hiện tại có khớp với số quân không
+    // 5. Nếu ván đang chơi, kiểm tra lượt hiện tại khớp số quân
     if (state.status == GameStatus::Playing) {
         if (countX == countO && state.currentTurn != Player::PlayerX) {
             return false;
@@ -118,12 +154,12 @@ bool isValidGameState(const GameState& state) {
         }
     }
 
-    // 5. Kiểm tra điểm số thống kê không âm
+    // 6. Điểm số thống kê không âm
     if (state.scorePlayer1 < 0 || state.scorePlayer2 < 0 || state.scoreDraw < 0) {
         return false;
     }
 
-    // 6. Kiểm tra tọa độ nước đi gần nhất nếu có
+    // 7. Tọa độ nước đi gần nhất nếu có
     if (state.lastMove.row != -1 || state.lastMove.col != -1) {
         if (!isValidPosition(state, state.lastMove.row, state.lastMove.col)) {
             return false;
@@ -131,6 +167,9 @@ bool isValidGameState(const GameState& state) {
         if (state.board[state.lastMove.row][state.lastMove.col] == Cell::Empty) {
             return false;
         }
+    } else if (state.moveCount > 0) {
+        // Nếu đã có nước đi trên bàn thì lastMove phải hợp lệ
+        return false;
     }
 
     return true;

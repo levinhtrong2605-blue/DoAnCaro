@@ -1,4 +1,5 @@
 #include "save_load.hpp"
+#include "win_checker.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -9,34 +10,58 @@ namespace fs = std::filesystem;
 
 namespace caro::storage {
 
-// Helper: Trim khoảng trắng đầu và cuối chuỗi
-static std::string trim(const std::string& str) {
-    auto start = str.find_first_not_of(" \t\n\r");
-    if (start == std::string::npos) return "";
-    auto end = str.find_last_not_of(" \t\n\r");
+namespace {
+
+constexpr std::size_t MIN_FILENAME_STEM_LEN = 1;
+constexpr std::size_t MAX_FILENAME_STEM_LEN = 30;
+
+std::string trim(const std::string& str) {
+    const auto start = str.find_first_not_of(" \t\n\r");
+    if (start == std::string::npos) {
+        return "";
+    }
+    const auto end = str.find_last_not_of(" \t\n\r");
     return str.substr(start, end - start + 1);
 }
 
+bool isAllowedFilenameChar(char c) {
+    return (c >= 'A' && c <= 'Z') ||
+           (c >= 'a' && c <= 'z') ||
+           (c >= '0' && c <= '9') ||
+           c == '_' || c == '-';
+}
+
+// Tách phần đuôi .caro (không phân biệt hoa thường) nếu có để lấy tên gốc
+std::string stripCaroExtension(const std::string& name) {
+    const std::string ext = SAVE_EXTENSION;
+    if (name.size() >= ext.size()) {
+        std::string tail = name.substr(name.size() - ext.size());
+        std::transform(tail.begin(), tail.end(), tail.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (tail == ext) {
+            return name.substr(0, name.size() - ext.size());
+        }
+    }
+    return name;
+}
+
+} // namespace
+
 bool isValidFilename(const std::string& filename) {
-    std::string trimmed = trim(filename);
-    if (trimmed.empty()) {
+    if (filename.empty()) {
         return false;
     }
 
-    // Không cho phép vượt quá 64 ký tự
-    if (trimmed.length() > 64) {
+    // Không chấp nhận khoảng trắng ở đầu/cuối hay bên trong; tách đuôi .caro nếu người dùng truyền kèm
+    const std::string stem = stripCaroExtension(filename);
+
+    if (stem.size() < MIN_FILENAME_STEM_LEN || stem.size() > MAX_FILENAME_STEM_LEN) {
         return false;
     }
 
-    // Chống Path Traversal (..)
-    if (trimmed.find("..") != std::string::npos) {
-        return false;
-    }
-
-    // Các ký tự cấm trên Windows và các hệ thống tệp
-    const std::string invalidChars = "/\\:*?\"<>|";
-    for (char c : trimmed) {
-        if (invalidChars.find(c) != std::string::npos) {
+    for (char c : stem) {
+        if (!isAllowedFilenameChar(c)) {
             return false;
         }
     }
@@ -45,28 +70,15 @@ bool isValidFilename(const std::string& filename) {
 }
 
 std::string normalizeFilename(const std::string& filename) {
-    std::string trimmed = trim(filename);
-    std::string ext = SAVE_EXTENSION;
-
-    if (trimmed.length() >= ext.length()) {
-        std::string currentExt = trimmed.substr(trimmed.length() - ext.length());
-        std::string lowerCurrentExt = currentExt;
-        std::transform(lowerCurrentExt.begin(), lowerCurrentExt.end(), lowerCurrentExt.begin(), [](unsigned char c) {
-            return std::tolower(c);
-        });
-
-        if (lowerCurrentExt == ext) {
-            return trimmed;
-        }
-    }
-
-    return trimmed + ext;
+    const std::string trimmed = trim(filename);
+    const std::string stem = stripCaroExtension(trimmed);
+    return stem + SAVE_EXTENSION;
 }
 
 std::string getSaveFilePath(const std::string& filename) {
-    std::string norm = normalizeFilename(filename);
-    fs::path saveDir(SAVE_DIRECTORY);
-    fs::path filePath = saveDir / norm;
+    const std::string norm = normalizeFilename(filename);
+    const fs::path saveDir(SAVE_DIRECTORY);
+    const fs::path filePath = saveDir / norm;
     return filePath.string();
 }
 
@@ -74,7 +86,7 @@ bool fileExists(const std::string& filename) {
     if (!isValidFilename(filename)) {
         return false;
     }
-    std::string fullPath = getSaveFilePath(filename);
+    const std::string fullPath = getSaveFilePath(filename);
     std::error_code ec;
     return fs::exists(fullPath, ec);
 }
@@ -89,9 +101,10 @@ std::vector<std::string> listSavedGames() {
 
     for (const auto& entry : fs::directory_iterator(SAVE_DIRECTORY, ec)) {
         if (entry.is_regular_file()) {
-            std::string filename = entry.path().filename().string();
-            // Nếu có đuôi .caro thì ưu tiên lấy
-            files.push_back(filename);
+            const std::string filename = entry.path().filename().string();
+            if (isValidFilename(filename) && entry.path().extension() == SAVE_EXTENSION) {
+                files.push_back(filename);
+            }
         }
     }
 
@@ -100,12 +113,16 @@ std::vector<std::string> listSavedGames() {
 }
 
 SaveResult saveGame(const caro::core::GameState& state, const std::string& filename, bool overwrite) {
-    // 1. Kiểm tra tính hợp lệ của tên tệp
+    // 1. Kiểm tra tính hợp lệ của tên tệp ([A-Za-z0-9_-], 1..30 ký tự)
     if (!isValidFilename(filename)) {
-        return {SaveCode::InvalidFilename, "Ten tap tin rong hoac chua ky tu khong hop le (.. / \\ : * ? \" < > |)."};
+        return {SaveCode::InvalidFilename, "Ten tap tin khong hop le (chi cho phep A-Z, a-z, 0-9, _, -, do dai 1-30 ky tu)."};
     }
 
-    // 2. Tạo thư mục saves/ nếu chưa tồn tại
+    // 2. Làm sạch tên người chơi: loại bỏ \r \n, giới hạn 20 ký tự, không để rỗng
+    const std::string safePlayer1 = core::sanitizePlayerName(state.player1Name, "Player 1");
+    const std::string safePlayer2 = core::sanitizePlayerName(state.player2Name, "Player 2");
+
+    // 3. Tạo thư mục saves/ nếu chưa tồn tại
     std::error_code ec;
     if (!fs::exists(SAVE_DIRECTORY, ec)) {
         if (!fs::create_directories(SAVE_DIRECTORY, ec)) {
@@ -113,19 +130,19 @@ SaveResult saveGame(const caro::core::GameState& state, const std::string& filen
         }
     }
 
-    // 3. Kiểm tra ghi đè tệp cũ
-    std::string fullPath = getSaveFilePath(filename);
+    // 4. Kiểm tra ghi đè tệp cũ
+    const std::string fullPath = getSaveFilePath(filename);
     if (!overwrite && fs::exists(fullPath, ec)) {
         return {SaveCode::FileAlreadyExists, "Tap tin da ton tai. Vui long xac nhan truoc khi ghi de."};
     }
 
-    // 4. Mở tệp để ghi
+    // 5. Mở tệp để ghi
     std::ofstream outFile(fullPath, std::ios::out | std::ios::trunc);
     if (!outFile.is_open()) {
         return {SaveCode::CannotOpenFile, "Khong the mo tap tin de ghi du lieu."};
     }
 
-    // 5. Ghi dữ liệu dạng văn bản rõ ràng
+    // 6. Ghi dữ liệu dạng văn bản rõ ràng
     outFile << FILE_MAGIC << "\n";
     outFile << "VERSION " << FILE_VERSION << "\n";
     outFile << "DIMENSIONS " << state.rows << " " << state.cols << "\n";
@@ -134,8 +151,8 @@ SaveResult saveGame(const caro::core::GameState& state, const std::string& filen
     outFile << "STATUS " << static_cast<int>(state.status) << "\n";
     outFile << "LAST_MOVE " << state.lastMove.row << " " << state.lastMove.col << "\n";
     outFile << "SCORES " << state.scorePlayer1 << " " << state.scorePlayer2 << " " << state.scoreDraw << "\n";
-    outFile << "PLAYER1 " << state.player1Name << "\n";
-    outFile << "PLAYER2 " << state.player2Name << "\n";
+    outFile << "PLAYER1 " << safePlayer1 << "\n";
+    outFile << "PLAYER2 " << safePlayer2 << "\n";
     outFile << "BOARD\n";
 
     for (int r = 0; r < state.rows; ++r) {
@@ -157,17 +174,17 @@ SaveResult saveGame(const caro::core::GameState& state, const std::string& filen
     }
 
     outFile.close();
-    return {SaveCode::Success, "Luu van co thanh cong vao " + fullPath};
+    return {SaveCode::Success, "Da luu van co vao " + fullPath};
 }
 
 LoadResult loadGame(const std::string& filename, caro::core::GameState& outState) {
     // 1. Kiểm tra tính hợp lệ của tên tệp
     if (!isValidFilename(filename)) {
-        return {LoadCode::InvalidFilename, "Ten tap tin rong hoac chua ky tu khong hop le."};
+        return {LoadCode::InvalidFilename, "Ten tap tin khong hop le (chi cho phep A-Z, a-z, 0-9, _, -, 1-30 ky tu)."};
     }
 
     // 2. Kiểm tra tệp có tồn tại không
-    std::string fullPath = getSaveFilePath(filename);
+    const std::string fullPath = getSaveFilePath(filename);
     std::error_code ec;
     if (!fs::exists(fullPath, ec)) {
         return {LoadCode::FileNotFound, "Tap tin '" + filename + "' khong ton tai trong thu muc saves/."};
@@ -179,7 +196,6 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
         return {LoadCode::CannotOpenFile, "Khong the mo tap tin de doc du lieu."};
     }
 
-    // DÙNG BIẾN TẠM: Không làm ảnh hưởng ván hiện tại nếu việc tải gặp lỗi
     core::GameState tempState;
 
     // 4. Kiểm tra Header Magic
@@ -199,7 +215,8 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
     }
 
     // 6. Đọc kích thước
-    int rows = 0, cols = 0;
+    int rows = 0;
+    int cols = 0;
     if (!(inFile >> tag >> rows >> cols) || tag != "DIMENSIONS") {
         return {LoadCode::InvalidDimensions, "Khong doc duoc kich thuoc ban co hop le."};
     }
@@ -236,14 +253,17 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
     tempState.status = static_cast<core::GameStatus>(statusVal);
 
     // 10. Đọc LAST_MOVE
-    int lmRow = -1, lmCol = -1;
+    int lmRow = -1;
+    int lmCol = -1;
     if (!(inFile >> tag >> lmRow >> lmCol) || tag != "LAST_MOVE") {
         return {LoadCode::InvalidData, "Dinh dang nuoc di gan nhat khong hop le."};
     }
     tempState.lastMove = {lmRow, lmCol};
 
     // 11. Đọc SCORES
-    int s1 = 0, s2 = 0, sDraw = 0;
+    int s1 = 0;
+    int s2 = 0;
+    int sDraw = 0;
     if (!(inFile >> tag >> s1 >> s2 >> sDraw) || tag != "SCORES" || s1 < 0 || s2 < 0 || sDraw < 0) {
         return {LoadCode::InvalidData, "Dinh dang ti so tran dau khong hop le."};
     }
@@ -251,25 +271,40 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
     tempState.scorePlayer2 = s2;
     tempState.scoreDraw = sDraw;
 
-    // 12. Đọc PLAYER1 và PLAYER2
-    if (!(inFile >> tag) || tag != "PLAYER1") {
+    // 12. Đọc PLAYER1 và PLAYER2 (từ chối nếu rỗng hoặc quá 20 ký tự)
+    std::string dummyLine;
+    std::getline(inFile, dummyLine); // Đọc hết phần newline sau SCORES
+
+    std::string lineP1;
+    if (!std::getline(inFile, lineP1)) {
         return {LoadCode::InvalidData, "Thieu thong tin Player 1."};
     }
-    std::string p1;
-    std::getline(inFile, p1);
-    tempState.player1Name = trim(p1);
+    if (lineP1.rfind("PLAYER1", 0) != 0 || (lineP1.size() > 7 && lineP1[7] != ' ' && lineP1[7] != '\t')) {
+        return {LoadCode::InvalidData, "Thieu the PLAYER1."};
+    }
+    const std::string p1Raw = (lineP1.size() > 7) ? trim(lineP1.substr(7)) : "";
+    if (p1Raw.empty() || p1Raw.size() > core::MAX_PLAYER_NAME_LENGTH) {
+        return {LoadCode::InvalidData, "Ten Player 1 rong hoac vuot qua 20 ky tu."};
+    }
+    tempState.player1Name = core::sanitizePlayerName(p1Raw, "");
     if (tempState.player1Name.empty()) {
-        tempState.player1Name = "Player 1";
+        return {LoadCode::InvalidData, "Ten Player 1 khong hop le."};
     }
 
-    if (!(inFile >> tag) || tag != "PLAYER2") {
+    std::string lineP2;
+    if (!std::getline(inFile, lineP2)) {
         return {LoadCode::InvalidData, "Thieu thong tin Player 2."};
     }
-    std::string p2;
-    std::getline(inFile, p2);
-    tempState.player2Name = trim(p2);
+    if (lineP2.rfind("PLAYER2", 0) != 0 || (lineP2.size() > 7 && lineP2[7] != ' ' && lineP2[7] != '\t')) {
+        return {LoadCode::InvalidData, "Thieu the PLAYER2."};
+    }
+    const std::string p2Raw = (lineP2.size() > 7) ? trim(lineP2.substr(7)) : "";
+    if (p2Raw.empty() || p2Raw.size() > core::MAX_PLAYER_NAME_LENGTH) {
+        return {LoadCode::InvalidData, "Ten Player 2 rong hoac vuot qua 20 ky tu."};
+    }
+    tempState.player2Name = core::sanitizePlayerName(p2Raw, "");
     if (tempState.player2Name.empty()) {
-        tempState.player2Name = "Player 2";
+        return {LoadCode::InvalidData, "Ten Player 2 khong hop le."};
     }
 
     // 13. Đọc BOARD
@@ -296,12 +331,45 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
         }
     }
 
-    // 14. Kiểm tra tính toàn vẹn và logic của GameState
-    if (!core::isValidGameState(tempState)) {
-        return {LoadCode::InvalidData, "Du lieu van co bi mau thuan logic (so quan cờ, luot di hoac toa do cuoi)."};
+    // 14. Từ chối nếu còn dữ liệu không phải khoảng trắng sau bàn cờ
+    char trailingChar = 0;
+    if (inFile >> trailingChar) {
+        return {LoadCode::InvalidData, "Tap tin chua du lieu du thua sau ban co."};
     }
 
-    // 15. TẤT CẢ ĐỀU HỢP LỆ -> Thay thế trạng thái hiện tại
+    // 15. Kiểm tra tính toàn vẹn cơ bản của GameState
+    if (!core::isValidGameState(tempState)) {
+        return {LoadCode::InvalidData, "Du lieu van co mau thuan logic (so quan, luot di hoac toa do cuoi)."};
+    }
+
+    // 16. Kiểm tra trạng thái kết quả ván cờ bằng checker của TV02
+    if (tempState.status == core::GameStatus::XWon) {
+        const bool validLastMoveWin =
+            core::isValidPosition(tempState, tempState.lastMove.row, tempState.lastMove.col) &&
+            core::getCell(tempState, tempState.lastMove.row, tempState.lastMove.col) == core::Cell::X &&
+            !rules::findWinningLine(tempState, tempState.lastMove).empty();
+        if (!validLastMoveWin && !rules::hasWinningLine(tempState, core::Cell::X)) {
+            return {LoadCode::InvalidData, "Trang thai XWon nhung khong co chuoi thang cua X tren ban co."};
+        }
+    } else if (tempState.status == core::GameStatus::OWon) {
+        const bool validLastMoveWin =
+            core::isValidPosition(tempState, tempState.lastMove.row, tempState.lastMove.col) &&
+            core::getCell(tempState, tempState.lastMove.row, tempState.lastMove.col) == core::Cell::O &&
+            !rules::findWinningLine(tempState, tempState.lastMove).empty();
+        if (!validLastMoveWin && !rules::hasWinningLine(tempState, core::Cell::O)) {
+            return {LoadCode::InvalidData, "Trang thai OWon nhung khong co chuoi thang cua O tren ban co."};
+        }
+    } else if (tempState.status == core::GameStatus::Draw) {
+        if (!rules::isBoardFull(tempState)) {
+            return {LoadCode::InvalidData, "Trang thai Draw nhung ban co chua day."};
+        }
+    } else if (tempState.status == core::GameStatus::Playing) {
+        if (rules::isBoardFull(tempState)) {
+            return {LoadCode::InvalidData, "Trang thai Playing nhung ban co da day."};
+        }
+    }
+
+    // 17. Hợp lệ hoàn toàn -> gán vào outState
     outState = tempState;
     return {LoadCode::Success, "Tai van co thanh cong tu " + fullPath};
 }
