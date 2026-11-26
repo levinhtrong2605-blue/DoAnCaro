@@ -1,24 +1,35 @@
-*.exe
-*.obj
-*.o
-
-.vs/
+# Build outputs
+build/
+cmake-build-*/
+bin/
+obj/
 Debug/
 Release/
 x64/
 x86/
 
-bin/
-obj/
+# Compiled binaries and objects
+*.exe
+*.obj
+*.o
+*.out
+caro
+tests
+demo_app
 
+# Saved games
+saves/
+*.caro
+*.dat
+
+# Temporary and log files
 *.tmp
 *.log
 
-saves/*.dat.DS_Store
-.DS_Store
-*/.DS_Store
+# IDE and OS files
+.vs/
 .idea/
-*/.idea/
-*.o
-*.out
-demo_app
+**/.idea/
+.vscode/
+.DS_Store
+**/.DS_Store
