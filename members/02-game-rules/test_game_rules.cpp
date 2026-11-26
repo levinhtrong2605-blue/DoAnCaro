@@ -1,5 +1,6 @@
 #include "game_rules_test_entry.hpp"
 #include "game_rules.hpp"
+#include "statistics.hpp"
 #include "test_framework.hpp"
 #include <iostream>
 
@@ -240,7 +241,40 @@ int runGameRulesTests() {
         CHECK(st.status == core::GameStatus::XWon);
     }
 
-    std::cout << "[TV02 Game Rules] Passed: " << suite.passed
+    // 11. Thống kê phiên đấu TV04: recordResult chỉ cộng điểm đúng 1 lần mỗi ván
+    {
+        core::GameState st;
+        core::initGame(st, 12, 12);
+        bool resultRecorded = false;
+
+        // Khi đang Playing thì không cộng điểm
+        CHECK(!stats::recordResult(st, resultRecorded));
+        CHECK(!resultRecorded && st.scorePlayer1 == 0 && st.scorePlayer2 == 0 && st.scoreDraw == 0);
+
+        // X thắng -> cộng đúng 1 lần dù gọi lặp lại
+        st.status = core::GameStatus::XWon;
+        CHECK(stats::recordResult(st, resultRecorded));
+        CHECK(resultRecorded && st.scorePlayer1 == 1);
+        CHECK(!stats::recordResult(st, resultRecorded));
+        CHECK(st.scorePlayer1 == 1);
+
+        // Reset sang ván mới -> O thắng -> cộng 1 lần
+        core::resetGame(st);
+        resultRecorded = false;
+        st.status = core::GameStatus::OWon;
+        CHECK(stats::recordResult(st, resultRecorded));
+        CHECK(st.scorePlayer1 == 1 && st.scorePlayer2 == 1 && st.scoreDraw == 0);
+        CHECK(!stats::recordResult(st, resultRecorded));
+
+        // Ván hòa -> cộng 1 lần
+        core::resetGame(st);
+        resultRecorded = false;
+        st.status = core::GameStatus::Draw;
+        CHECK(stats::recordResult(st, resultRecorded));
+        CHECK(st.scorePlayer1 == 1 && st.scorePlayer2 == 1 && st.scoreDraw == 1);
+    }
+
+    std::cout << "[TV02 Game Rules & TV04 Stats] Passed: " << suite.passed
               << ", Failed: " << suite.failed << "\n";
     return suite.failed;
 }
