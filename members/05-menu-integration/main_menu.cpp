@@ -140,8 +140,15 @@ MenuAction ShowMainMenu(int& selectedIndex, const std::string& notice) {
     drawTitleBanner(1);
     renderMainMenuItems(selectedIndex, notice);
 
+    // Vẽ lại toàn bộ khi cửa sổ đổi kích thước để menu luôn nằm giữa
+    auto redrawAll = [&]() {
+        console::ClearScreen();
+        drawTitleBanner(1);
+        renderMainMenuItems(selectedIndex, notice);
+    };
+
     while (true) {
-        const int key = console::ReadKey();
+        const int key = console::ReadKeyWithResize(redrawAll);
         if (key == console::KEY_EOF) {
             return MenuAction::Exit;
         }
@@ -297,8 +304,13 @@ std::string PromptLoadFilenameFromMenu() {
     };
 
     int bottomY = renderList();
+    auto redrawAll = [&]() {
+        console::ClearScreen();
+        drawTitleBanner(1);
+        bottomY = renderList();
+    };
     while (true) {
-        const int key = console::ReadKey();
+        const int key = console::ReadKeyWithResize(redrawAll);
         if (key == console::KEY_EOF || key == console::KEY_ESC) {
             return "";
         }
@@ -378,8 +390,13 @@ void ShowSettingsMenu(caro::rules::Settings& settings) {
     };
 
     renderSettings();
+    auto redrawAll = [&]() {
+        console::ClearScreen();
+        drawTitleBanner(1);
+        renderSettings();
+    };
     while (true) {
-        const int key = console::ReadKey();
+        const int key = console::ReadKeyWithResize(redrawAll);
         if (key == console::KEY_EOF || key == console::KEY_ESC) {
             return;
         }
@@ -406,9 +423,7 @@ void ShowSettingsMenu(caro::rules::Settings& settings) {
 }
 
 void ShowHelpScreen() {
-    console::ClearScreen();
     console::HideCursor();
-    drawTitleBanner(1);
 
     constexpr int TOP = 10;
     const std::string border = "+" + std::string(BOX_WIDTH, '-') + "+";
@@ -430,32 +445,38 @@ void ShowHelpScreen() {
         "       >>> Nhan phim bat ky de quay ve Menu chinh... <<<"
     };
 
-    console::GotoXY(MENU_LEFT, TOP);
-    console::SetColor(console::Color::BrightCyan, console::Color::Black);
-    std::cout << border;
-
     const int count = static_cast<int>(sizeof(lines) / sizeof(lines[0]));
-    for (int i = 0; i < count; ++i) {
-        console::GotoXY(MENU_LEFT, TOP + 1 + i);
-        console::SetColor(console::Color::BrightCyan, console::Color::Black);
-        std::cout << "|";
-        const bool isHeading = (i == 0 || i == 7);
-        const bool isFooter = (i == count - 1);
-        console::SetColor(
-            isHeading ? console::Color::BrightYellow
-                      : (isFooter ? console::Color::BrightGreen : console::Color::White),
-            console::Color::Black);
-        std::cout << padRightInBox(std::string(" ") + lines[i]);
-        console::SetColor(console::Color::BrightCyan, console::Color::Black);
-        std::cout << "|";
-    }
 
-    console::GotoXY(MENU_LEFT, TOP + 1 + count);
-    console::SetColor(console::Color::BrightCyan, console::Color::Black);
-    std::cout << border << std::flush;
-    console::ResetColor();
+    auto drawHelp = [&]() {
+        console::ClearScreen();
+        drawTitleBanner(1);
+        console::GotoXY(MENU_LEFT, TOP);
+        console::SetColor(console::Color::BrightCyan, console::Color::Black);
+        std::cout << border;
 
-    console::ReadKey();
+        for (int i = 0; i < count; ++i) {
+            console::GotoXY(MENU_LEFT, TOP + 1 + i);
+            console::SetColor(console::Color::BrightCyan, console::Color::Black);
+            std::cout << "|";
+            const bool isHeading = (i == 0 || i == 7);
+            const bool isFooter = (i == count - 1);
+            console::SetColor(
+                isHeading ? console::Color::BrightYellow
+                          : (isFooter ? console::Color::BrightGreen : console::Color::White),
+                console::Color::Black);
+            std::cout << padRightInBox(std::string(" ") + lines[i]);
+            console::SetColor(console::Color::BrightCyan, console::Color::Black);
+            std::cout << "|";
+        }
+
+        console::GotoXY(MENU_LEFT, TOP + 1 + count);
+        console::SetColor(console::Color::BrightCyan, console::Color::Black);
+        std::cout << border << std::flush;
+        console::ResetColor();
+    };
+
+    drawHelp();
+    console::ReadKeyWithResize(drawHelp);
 }
 
 } // namespace caro::app

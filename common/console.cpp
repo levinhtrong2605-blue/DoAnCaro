@@ -14,6 +14,7 @@
 #include <conio.h>
 #include <windows.h>
 #else
+#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
@@ -21,9 +22,52 @@
 
 namespace caro::console {
 
+namespace {
+int g_offsetX = 0;
+int g_offsetY = 0;
+} // namespace
+
+bool GetWindowSize(int& cols, int& rows) {
+#ifdef _WIN32
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO csbi{};
+    if (hOut == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(hOut, &csbi)) {
+        return false;
+    }
+    cols = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+    rows = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+    return cols > 0 && rows > 0;
+#else
+    winsize ws{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) {
+        return false;
+    }
+    cols = ws.ws_col;
+    rows = ws.ws_row;
+    return true;
+#endif
+}
+
+bool UpdateLayoutOffset() {
+    int cols = LAYOUT_WIDTH;
+    int rows = LAYOUT_HEIGHT;
+    if (!GetWindowSize(cols, rows)) {
+        cols = LAYOUT_WIDTH;
+        rows = LAYOUT_HEIGHT;
+    }
+    const int newX = cols > LAYOUT_WIDTH ? (cols - LAYOUT_WIDTH) / 2 : 0;
+    const int newY = rows > LAYOUT_HEIGHT ? (rows - LAYOUT_HEIGHT) / 2 : 0;
+    const bool changed = (newX != g_offsetX) || (newY != g_offsetY);
+    g_offsetX = newX;
+    g_offsetY = newY;
+    return changed;
+}
+
 void GotoXY(int x, int y) {
     if (x < 0) x = 0;
     if (y < 0) y = 0;
+    x += g_offsetX;
+    y += g_offsetY;
 #ifdef _WIN32
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut != INVALID_HANDLE_VALUE) {
@@ -70,6 +114,8 @@ void ResetColor() {
 }
 
 void ClearScreen() {
+    // Mỗi lần vẽ lại toàn màn hình thì cập nhật độ lệch căn giữa theo kích thước cửa sổ mới nhất
+    UpdateLayoutOffset();
 #ifdef _WIN32
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut == INVALID_HANDLE_VALUE) {
@@ -276,6 +322,51 @@ int PollKey() {
         unsigned char ch = 0;
         if (read(STDIN_FILENO, &ch, 1) == 1) {
             result = decodeByteOrEscape(ch);
+        }
+    }
+
+    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+    return result;
+#endif
+}
+
+int ReadKeyWithResize(const std::function<void()>& onResize) {
+    constexpr int POLL_MS = 50;
+#ifdef _WIN32
+    while (true) {
+        if (_kbhit()) {
+            return ReadKey();
+        }
+        if (UpdateLayoutOffset() && onResize) {
+            onResize();
+        }
+        ::Sleep(POLL_MS);
+    }
+#else
+    if (!isatty(STDIN_FILENO)) {
+        return ReadKey();
+    }
+    termios oldt{};
+    if (tcgetattr(STDIN_FILENO, &oldt) != 0) {
+        return ReadKey();
+    }
+    termios newt = oldt;
+    newt.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
+    newt.c_cc[VMIN] = 1;
+    newt.c_cc[VTIME] = 0;
+    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+
+    int result = KEY_EOF;
+    while (true) {
+        if (waitInputReady(POLL_MS)) {
+            unsigned char ch = 0;
+            if (read(STDIN_FILENO, &ch, 1) == 1) {
+                result = decodeByteOrEscape(ch);
+            }
+            break;
+        }
+        if (UpdateLayoutOffset() && onResize) {
+            onResize();
         }
     }
 

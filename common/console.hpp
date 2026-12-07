@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace caro::console {
@@ -35,8 +36,24 @@ constexpr int KEY_LEFT = 1003;
 constexpr int KEY_RIGHT = 1004;
 constexpr int KEY_EOF = -1;
 
-// Di chuyển con trỏ tới tọa độ (x = cột, y = dòng), gốc (0, 0) ở góc trên bên trái
+// Kích thước "khung thiết kế" của giao diện (mọi tọa độ trong game đều tính theo khung này)
+constexpr int LAYOUT_WIDTH = 112;
+constexpr int LAYOUT_HEIGHT = 34;
+
+// Di chuyển con trỏ tới tọa độ (x = cột, y = dòng) bên trong khung thiết kế.
+// Nếu cửa sổ lớn hơn khung (ví dụ khi phóng to / toàn màn hình), tọa độ được tự động
+// cộng thêm độ lệch để khung luôn nằm giữa cửa sổ.
 void GotoXY(int x, int y);
+
+// Đọc kích thước vùng hiển thị hiện tại của console (số cột, số dòng). Trả về false nếu không đọc được.
+bool GetWindowSize(int& cols, int& rows);
+
+// Tính lại độ lệch căn giữa theo kích thước cửa sổ hiện tại. Trả về true nếu độ lệch thay đổi.
+bool UpdateLayoutOffset();
+
+// Giống ReadKey() nhưng trong lúc chờ phím, nếu người dùng đổi kích thước cửa sổ
+// (phóng to, toàn màn hình...) thì gọi `onResize` để vẽ lại màn hình ở vị trí giữa mới.
+int ReadKeyWithResize(const std::function<void()>& onResize);
 
 // Thiết lập màu chữ (fg) và màu nền (bg)
 void SetColor(Color fg, Color bg = Color::Black);

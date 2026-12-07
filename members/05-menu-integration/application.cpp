@@ -170,7 +170,12 @@ int ApplicationRun() {
                 needsFullRedraw = false;
             }
 
-            const int key = console::ReadKey();
+            // Khi người chơi phóng to / thu nhỏ cửa sổ, vẽ lại bàn cờ ở giữa cửa sổ mới
+            const int key = console::ReadKeyWithResize([&]() {
+                console::ClearScreen();
+                ui::drawBoardFrame(state, cursor);
+                ui::drawHud(state, hudMessage);
+            });
             if (key == console::KEY_EOF) {
                 screen = ScreenState::Exit;
                 continue;
