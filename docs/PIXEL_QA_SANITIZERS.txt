@@ -1,0 +1,69 @@
+Caro 3.0 QA - 2026-12-08
+Input: Caro_3.0_QA_patch.zip
+2ccbd76e02ee225b608f5c5101de4c57280d09e65414a5df3228ea3e44bc764b  /mnt/data/Caro_3.0_QA_patch.zip
+g++ (Debian 14.2.0-19) 14.2.0
+clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)
+Release CTest:
+Internal ctest changing into directory: /tmp/caroqa5/release
+Test project /tmp/caroqa5/release
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.00 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.00 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.01 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    2.71 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.02 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   2.75 sec
+ASan/UBSan CTest (detect_leaks=1, halt_on_error=1):
+Internal ctest changing into directory: /tmp/caroqa5/san
+Test project /tmp/caroqa5/san
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.02 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.01 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.02 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    5.10 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.08 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   5.25 sec
+ASan/UBSan native X11 GUI:
+Xlib.xauth: warning, no xauthority details available
+PASS: actual Openbox fullscreen (1600, 1000), restore (1200, 760), maximize/unmaximize, WM-initiated fullscreen then F11 restore, mouse coordinates correct after all transitions; saved three expected stones.
+Xlib.xauth: warning, no xauthority details available
+PASS: v1-v4 actual GUI load, save as v4
+PASS: cancel, invalid save and valid replacement with independent recovery
+PASS: focus loss opens pause and keeps timer stopped; saved clock [3, 0, 30000, 30000, 29310, 0]
+PASS: settings persisted across actual restart, applied to new match
+Xlib.xauth: warning, no xauthority details available
+PASS: actual X11 window; mouse, duplicate rejection, save/overwrite, resize, undo, history/replay screens, pause/autosave, load, resign, swap, draw, menu/exit
+Xlib.xauth: warning, no xauthority details available
+PASS: actual GUI AI level 1, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 2, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 3, human O, 3 moves, correct next turn
+PASS: pause freezes timer; saved X clock 9078 ms
+PASS: AI O -> local mode -> timed save -> reload -> autosave, with valid AI 0 1
+Xlib.xauth: warning, no xauthority details available
+PASS: actual GUI five-in-row twice, BO3 2-0 clinch, new series score reset
+Xlib.xauth: warning, no xauthority details available
+PASS: actual X11 GUI v4 timed load, skip, O keyboard move, cancel close, confirm autosave and exit
+fullscreen=0 recovery=0
+smoke_pixel_x11=0
+smoke_pixel_extended=0
+smoke_pixel_series=0
+smoke_pixel_timeout=0
+Initial Xauthority setup failed; resolved with isolated empty authority file and private Xvfb. Combined GUI invocation was interrupted; series and timeout were rerun separately and passed. No sanitizer diagnostics in completed tests. No Windows toolchain or runtime. No new asset archive opened; prior audit preserved, no external assets added. No program source changed.

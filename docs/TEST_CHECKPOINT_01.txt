@@ -1,0 +1,6 @@
+=== KIEM THU MODULE 01 (CORE DATA & SAVE/LOAD) ===
+[TV01 Core & Save/Load] Passed: 73, Failed: 0
+=== KIEM THU MODULE 02 (GAME RULES & WIN CHECKER) ===
+[TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+
+>>> TAT CA KIEM THU DEU PASS! <<<

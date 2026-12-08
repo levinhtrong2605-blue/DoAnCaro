@@ -1,0 +1,46 @@
+Caro 3.0 checkpoint 03 - 08/12/2026
+Source SHA256 126c84724d85f62e624a80d57e348a0a5ed6d74f9678dd7753937d4fb67efbe7
+GNU 14.2 Release CTest 6/6; pixel_tests 17752 checks.
+Clang ASan/UBSan Debug CTest:
+Internal ctest changing into directory: /tmp/caro3/sanitize
+Test project /tmp/caro3/sanitize
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.02 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.01 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.02 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    5.37 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.10 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   5.56 sec
+Actual GUI Release smoke:
+PASS: actual X11 window; mouse, duplicate rejection, save/overwrite, resize, undo, history/replay screens, pause/autosave, load, resign, swap, draw, menu/exit
+PASS: actual GUI AI level 1, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 2, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 3, human O, 3 moves, correct next turn
+PASS: pause freezes timer; saved X clock 9090 ms
+PASS: AI O -> local mode -> timed save -> reload -> autosave, with valid AI 0 1
+PASS: actual X11 GUI v4 timed load, skip, O keyboard move, cancel close, confirm autosave and exit
+PASS: actual GUI five-in-row twice, BO3 2-0 clinch, new series score reset
+ASan/UBSan actual GUI recovery:
+PASS: v1-v4 actual GUI load, save as v4
+PASS: cancel, invalid save and valid replacement with independent recovery
+PASS: focus loss opens pause and keeps timer stopped; saved clock [3, 0, 30000, 30000, 29333, 0]
+PASS: settings persisted across actual restart, applied to new match
+Console PTY:
+PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+PASS: local undo, history/replay modal resize, V4 save/load, color swap, BO3 clinch and new series.
+PASS: PvE undo removes human move plus AI response; cannot remove AI opening.
+Console smoke_clock: timed out in parallel run; no new pass claimed. GUI clock/CTest passed.
+Windows native build/run: NOT performed. Linux screenshots are actual X11 window captures. No external assets included.
+
+Fresh ZIP extraction and separate Release build: both executables built, 6/6 CTest PASS, 17752 pixel checks PASS.

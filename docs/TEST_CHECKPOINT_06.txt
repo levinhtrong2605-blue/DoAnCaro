@@ -1,0 +1,29 @@
+Checkpoint 06 verification (Linux)
+g++ (Debian 14.2.0-19) 14.2.0
+Original tests unchanged relative to checkpoint 05.
+Release
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 296 passed, 0 failed
+4: AI: 2389 passed, 0 failed; 575 self-play moves; max observed search (25 ms budget): 25.207 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+Debug ASan+UBSan
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 296 passed, 0 failed
+4: AI: 2365 passed, 0 failed; 569 self-play moves; max observed search (25 ms budget): 35.258 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+PTY smoke
+PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+PASS: local undo, history/replay modal resize, V4 save/load, color swap, BO3 clinch and new series.
+PASS: PvE undo removes human move plus AI response; cannot remove AI opening.
+PASS: real countdown, pause, skip, move, cancel resign/draw, autosave, reload, resign, score idempotence.
+PASS: real per-turn timeout loss, next round clock reset, agreed draw, final autosave.
+Combined smoke runner timed out on clock; both clock scenarios passed in separate runs.
+Windows not tested; GitHub DNS unavailable.

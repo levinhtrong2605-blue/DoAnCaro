@@ -1,0 +1,123 @@
+#include "pixel_painter.hpp"
+#include "pixel_session.hpp"
+#include "pixel_preferences.hpp"
+#include "statistics.hpp"
+#include "save_load.hpp"
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <iostream>
+#include <thread>
+#include <cctype>
+#include <vector>
+namespace caro::pixel {
+using namespace core;
+using Clock=std::chrono::steady_clock;
+namespace {
+const std::vector<int> sizes{7,9,11,13},series{0,3,5,7},minutes{60,180,300,600,900,1200,1800},turnTimes{10,15,30,60,120};
+const std::vector<std::string> themes{"Rừng chiều","Đêm vũ trụ","Hoàng hôn núi"};
+std::string side(Player p){return p==Player::PlayerX?"X":"O";}
+std::string timeLabel(std::int64_t ms){auto s=(std::max<std::int64_t>(0,ms)+999)/1000;return std::to_string(s/60)+":"+(s%60<10?"0":"")+std::to_string(s%60);}
+std::string eventLabel(const TurnEvent& e){return side(e.player)+(rules::isSkip(e)?"  /  Hết giờ - bỏ lượt":"  /  Hàng "+std::to_string(e.position.row+1)+"  Cột "+std::to_string(e.position.col+1));}
+std::string endLabel(EndReason r){switch(r){case EndReason::FiveInRow:return "Năm quân liên tiếp";case EndReason::BoardFull:return "Bàn cờ đã đầy";case EndReason::Timeout:return "Hết giờ";case EndReason::Resignation:return "Đầu hàng";case EndReason::AgreedDraw:return "Đồng ý hòa";default:return "Kết thúc ván";}}
+std::string resultLabel(const GameState& s){if(s.status==GameStatus::Draw)return "HÒA";auto winner=s.status==GameStatus::XWon?Player::PlayerX:Player::PlayerO;return (s.aiDifficulty!=AiDifficulty::None&&winner!=s.humanSide?std::string("Máy"):winner==Player::PlayerX?s.player1Name:s.player2Name)+" thắng";}
+std::string seriesLabel(const GameState& s){if(!s.seriesLimit)return "Chơi tự do";if(stats::seriesFinished(s))return "BO"+std::to_string(s.seriesLimit)+" / "+(s.scorePlayer1==s.scorePlayer2?std::string("Hòa loạt đấu"):(s.scorePlayer1>s.scorePlayer2?s.player1Name:s.player2Name)+" thắng chung cuộc");return "BO"+std::to_string(s.seriesLimit)+"  /  Ván "+std::to_string(stats::roundsPlayed(s)+(s.status==GameStatus::Playing?1:0))+" / "+std::to_string(s.seriesLimit);}
+template<class T>void cycle(T& v,const std::vector<T>& list){auto i=std::find(list.begin(),list.end(),v);v=i==list.end()||++i==list.end()?list.front():*i;}
+enum class Screen{Menu,Setup,Settings,Help,Game};
+enum class Modal{None,Pause,Save,Overwrite,Load,ReplaceLoad,Resign,Draw,History,Replay,Exit};
+struct Action {Rect r;std::function<void()> fn;};
+class App {
+    Window& window; Config cfg; Session session; Screen screen{Screen::Menu},settingsBack{Screen::Menu}; Modal modal{Modal::None};
+    Preferences prefs; int theme{},editField{},loadPage{},historyPage{},focus{-1};std::size_t replayIndex{};std::string input,notice,pendingLoad;bool running{true};
+    std::vector<Action> actions;std::vector<std::string> files;bool returnMenuAfterSave{};
+    std::mt19937 rng{static_cast<unsigned>(Clock::now().time_since_epoch().count())}; Clock::time_point last=Clock::now(),aiAt=last,moveAt=last-std::chrono::seconds(1);
+    bool playing()const{return screen==Screen::Game&&session.active&&session.state.status==GameStatus::Playing;}
+    bool humanTurn()const{return playing()&&!session.aiTurn();}
+    void setModal(Modal m){modal=m;editField=0;focus=-1;last=Clock::now();aiAt=last+std::chrono::milliseconds(230);notice.clear();}
+    void setScreen(Screen s){screen=s;modal=Modal::None;editField=0;focus=-1;last=Clock::now();aiAt=last+std::chrono::milliseconds(230);notice.clear();}
+    void persist(){if(!writePreferences(prefs))notice="Không lưu được cài đặt mặc định.";}
+    void changeTheme(int value){theme=value;prefs.theme=value;persist();}
+    void openLoad(){files=storage::listSavedGames();loadPage=0;input.clear();setModal(Modal::Load);}
+    void openSave(bool menu=false){returnMenuAfterSave=menu;input="match";setModal(Modal::Save);editField=3;}
+    void closeModal(){setModal(Modal::None);}
+    void autosaveMenu(){if(!session.active||session.save("_autosave",true)){session.active=false;setScreen(Screen::Menu);notice="Đã tự động lưu ván cờ.";}else notice=session.message;}
+    void tryExit(){if(screen==Screen::Game&&session.active){setModal(Modal::Exit);}else running=false;}
+    void confirmExit(){if(!session.active||session.save("_autosave",true))running=false;else notice=session.message;}
+    void load(const std::string& name){
+        if(screen==Screen::Game&&session.active){pendingLoad=name;setModal(Modal::ReplaceLoad);return;}
+        if(session.load(name)){setScreen(Screen::Game);notice=session.message;}else notice=session.message;
+    }
+    void replaceLoad(){
+        std::string recovery;
+        if(session.replaceFromSave(pendingLoad,recovery)){
+            setScreen(Screen::Game);notice=recovery.empty()?session.message:"Đã tải; ván trước: "+recovery;
+        }else{notice=session.message;}
+    }
+    void save(bool overwrite){if(!overwrite&&storage::fileExists(input)){setModal(Modal::Overwrite);return;}if(session.save(input,overwrite)){if(returnMenuAfterSave){session.active=false;setScreen(Screen::Menu);notice=session.message;}else {closeModal();notice=session.message;}}else notice=session.message;}
+    void clickMove(Position pos){if(!humanTurn()||pos.row<0)return;notice.clear();auto r=session.move(pos.row,pos.col);if(r==rules::MoveResult::Ok){moveAt=Clock::now();if(session.state.soundEnabled)window.bell();aiAt=Clock::now()+std::chrono::milliseconds(230);}}
+    void next(bool swap){session.next(swap);closeModal();}
+    void btn(Painter& p,Rect r,const std::string& s,std::function<void()> fn,bool selected=false,bool enabled=true){p.button(r,s,selected,enabled);if(enabled){actions.push_back({r,std::move(fn)});}}
+    void title(Painter& p,const std::string& name,const std::string& sub){p.text(30,24,"C A R O",28,p.p.ink,true);p.text(31,58,"PIXEL EDITION  /  NHÓM 10",13,p.p.muted,true);p.center({260,20,680,38},name,26,p.p.ink,true);p.center({260,51,680,24},sub,15,p.p.muted);btn(p,{1018,26,152,34},"F11 / Toàn màn",[this]{window.fullscreen();});}
+    void field(Painter& p,Rect r,const std::string& val,int id){p.fill(r,p.p.panel2);p.border(r,editField==id?p.p.accent:p.p.far,2);p.center({r.x+10,r.y,r.w-20,r.h},val+(editField==id?"_":""),18,p.p.ink);actions.push_back({r,[this,id]{editField=id;}});}
+    void footer(Painter& p,const std::string& msg){p.center({30,725,1140,26},notice.empty()?msg:notice,15,p.p.muted);}
+    void renderMenu(Painter& p){title(p,"","Một góc nhỏ để chơi cờ.");p.panel({350,148,500,500});p.center({370,171,460,70},"CARO",64,p.p.ink,true);p.line(420,192,442,214,0xe28b84,5);p.line(442,192,420,214,0xe28b84,5);p.ellipse({758,189,28,28},0x87bce8,5);p.center({370,245,460,30},"P I X E L   E D I T I O N",18,p.p.accent,true);p.center({370,286,460,30},"Năm quân liên tiếp, ngàn cách đi.",16,p.p.muted);int y=336;
+        btn(p,{410,y,380,52},"Ván mới",[this]{setScreen(Screen::Setup);},true);btn(p,{410,y+64,380,48},"Tải ván cờ",[this]{openLoad();});btn(p,{410,y+124,380,48},"Cài đặt",[this]{settingsBack=Screen::Menu;setScreen(Screen::Settings);});btn(p,{410,y+184,184,48},"Cách chơi",[this]{setScreen(Screen::Help);});btn(p,{606,y+184,184,48},"Thoát",[this]{tryExit();});p.center({390,594,420,28},"NHÓM 10   /   C++17",14,p.p.muted,true);footer(p,"C++17  /  Chuột hoặc Tab + Enter  /  Chơi cùng bạn hoặc máy");}
+    void renderSetup(Painter& p){title(p,"VÁN MỚI","Tùy chỉnh luật cho ván đấu");p.panel({100,108,1000,570});const int lx=135,rx=635,bw=425;auto label=[&](int x,int y,const std::string& s){p.text(x,y,s,16,p.p.muted,true);};
+        label(lx,132,"KÍCH THƯỚC BÀN CỜ");for(int i=0;i<4;++i){int n=sizes[i];btn(p,{lx+i*109,156,100,42},std::to_string(n)+" x "+std::to_string(n),[this,n]{cfg.size=n;},cfg.size==n);}
+        label(lx,212,"CHẾ ĐỘ CHƠI");const std::vector<std::string> diff{"Hai người","AI dễ","AI vừa","AI khó"};for(int i=0;i<4;++i)btn(p,{lx+i*109,236,100,42},diff[i],[this,i]{cfg.ai=static_cast<AiDifficulty>(i);},static_cast<int>(cfg.ai)==i);
+        label(lx,292,"CHỌN QUÂN KHI ĐẤU MÁY");btn(p,{lx,316,207,42},"Quân X",[this]{cfg.human=Player::PlayerX;},cfg.human==Player::PlayerX,cfg.ai!=AiDifficulty::None);btn(p,{lx+218,316,207,42},"Quân O",[this]{cfg.human=Player::PlayerO;},cfg.human==Player::PlayerO,cfg.ai!=AiDifficulty::None);
+        label(lx,372,"TÊN NGƯỜI CHƠI X");field(p,{lx,396,bw,42},cfg.xName,1);label(lx,452,"TÊN NGƯỜI CHƠI O");field(p,{lx,476,bw,42},cfg.oName,2);
+        label(rx,132,"CHẾ ĐỘ ĐỒNG HỒ");const std::vector<std::string> timer{"Không giới hạn","Cả trận","Mỗi người","Mỗi lượt"};for(int i=0;i<4;++i)btn(p,{rx+(i%2)*218,156+(i/2)*49,207,42},timer[i],[this,i]{cfg.timer=static_cast<TimerMode>(i);cfg.seconds=i==3?30:300;},static_cast<int>(cfg.timer)==i);
+        label(rx,266,"THỜI LƯỢNG");btn(p,{rx,290,bw,42},cfg.timer==TimerMode::None?"Không giới hạn":std::to_string(cfg.timer==TimerMode::PerTurn?cfg.seconds:cfg.seconds/60)+(cfg.timer==TimerMode::PerTurn?" giây  >":" phút  >"),[this]{cycle(cfg.seconds,cfg.timer==TimerMode::PerTurn?turnTimes:minutes);},false,cfg.timer!=TimerMode::None);
+        label(rx,346,"KHI HẾT GIỜ MỖI LƯỢT");btn(p,{rx,370,207,42},"Thua ván",[this]{cfg.skip=false;},!cfg.skip,cfg.timer==TimerMode::PerTurn);btn(p,{rx+218,370,207,42},"Bỏ lượt",[this]{cfg.skip=true;},cfg.skip,cfg.timer==TimerMode::PerTurn);
+        label(rx,426,"LOẠT ĐẤU");for(int i=0;i<4;++i){int n=series[i];btn(p,{rx+i*109,450,100,42},n?"BO"+std::to_string(n):"Tự do",[this,n]{cfg.series=n;},cfg.series==n);}
+        btn(p,{rx,510,bw,42},cfg.block?"Chặn hai đầu: BẬT":"Chặn hai đầu: TẮT",[this]{cfg.block=!cfg.block;},cfg.block);
+        btn(p,{135,598,210,48},"Quay lại",[this]{setScreen(Screen::Menu);});btn(p,{760,598,300,48},"Bắt đầu",[this]{session.start(cfg);setScreen(Screen::Game);},true);footer(p,"X đi trước.  /  Dùng bàn phím để nhập tên.");}
+    void renderSettings(Painter& p){title(p,"CÀI ĐẶT","Tùy chỉnh trải nghiệm của bạn");p.panel({270,132,660,492});p.text(310,165,"HÌNH NỀN PIXEL",17,p.p.muted,true);for(int i=0;i<3;++i){btn(p,{310,198+i*55,580,44},themes[i],[this,i]{changeTheme(i);},theme==i);p.themeSwatch({324,204+i*55,78,32},i);}p.text(310,383,"THIẾT LẬP MẶC ĐỊNH",17,p.p.muted,true);btn(p,{310,410,280,46},cfg.block?"Chặn hai đầu: BẬT":"Chặn hai đầu: TẮT",[this]{cfg.block=!cfg.block;prefs.block=cfg.block;persist();},cfg.block);btn(p,{610,410,280,46},cfg.sound?"Âm thanh: BẬT":"Âm thanh: TẮT",[this]{cfg.sound=!cfg.sound;prefs.sound=cfg.sound;persist();},cfg.sound);btn(p,{310,550,580,44},"Quay lại",[this]{setScreen(settingsBack);},true);footer(p,"Luật mới áp dụng cho ván mới; ván đã lưu giữ nguyên luật.");}
+    void renderHelp(Painter& p){title(p,"CÁCH CHƠI","Luật đơn giản, nước đi thông minh");p.panel({250,126,700,500});const std::vector<std::string> lines{"X đi trước. Mỗi lượt đặt một quân.","Thắng khi có từ năm quân liên tiếp trên một đường.","Tùy chọn: không thắng nếu bị chặn cả hai đầu.","Bấm ô trống hoặc dùng WASD / mũi tên + Enter.","U: hoàn tác    L: lưu    T: tải    P / Esc: tạm dừng","R: đầu hàng    H: hòa    I: lịch sử    V: xem lại","Sau mỗi ván: Y ván tiếp, B đổi quân.","Best of: tính ván hòa, kết thúc sớm khi đủ thắng.","F11: toàn màn hình. Thoát trận sẽ tự lưu."};int y=165;for(const auto& s:lines){p.text(290,y,s,19,p.p.ink);y+=40;}btn(p,{290,557,620,44},"Về menu",[this]{setScreen(Screen::Menu);},true);}
+    void playerPanel(Painter& p,Rect r,bool x,const GameState& s){const auto player=x?Player::PlayerX:Player::PlayerO;bool turn=s.status==GameStatus::Playing&&s.currentTurn==player;auto color=x?0xe28b84:0x87bce8;p.panel(r);if(turn)p.border(r,p.p.accent,2);p.text(r.x+16,r.y+18,x?"NGƯỜI CHƠI X":"NGƯỜI CHƠI O",15,p.p.muted,true);p.center({r.x,r.y+47,r.w,79},x?"X":"O",72,color,true);std::string name=x?s.player1Name:s.player2Name;if(name=="Computer"&&s.aiDifficulty!=AiDifficulty::None&&player!=s.humanSide)name="Máy";p.center({r.x+12,r.y+130,r.w-24,32},name,20,p.p.ink,true);
+        bool won=(x&&s.status==GameStatus::XWon)||(!x&&s.status==GameStatus::OWon);std::string badge=s.status==GameStatus::Playing?(turn?"ĐANG ĐI":"ĐANG CHỜ"):s.status==GameStatus::Draw?"HÒA":won?"THẮNG VÁN":"THUA VÁN";p.center({r.x+10,r.y+173,r.w-20,26},badge,14,(turn||won)?p.p.accent:p.p.muted,true);p.line(r.x+16,r.y+211,r.x+r.w-16,r.y+211,p.p.panel2,2);p.center({r.x,r.y+223,r.w,22},"THẮNG",14,p.p.muted);p.center({r.x,r.y+246,r.w,47},std::to_string(x?s.scorePlayer1:s.scorePlayer2),40,p.p.ink,true);p.center({r.x,r.y+306,r.w,22},"THỜI GIAN CÒN",14,p.p.muted);std::string t=s.clock.mode==TimerMode::None?"--:--":timeLabel(s.clock.mode==TimerMode::WholeMatch?s.clock.sharedMs:x?s.clock.xMs:s.clock.oMs);if(s.clock.mode==TimerMode::PerTurn&&!turn)t="--:--";auto ms=s.clock.mode==TimerMode::WholeMatch?s.clock.sharedMs:x?s.clock.xMs:s.clock.oMs;auto clockColor=s.clock.mode!=TimerMode::None&&turn&&ms<=10000?0xf3a28c:p.p.ink;p.center({r.x,r.y+330,r.w,40},t,31,clockColor,true);if(s.clock.mode!=TimerMode::None&&s.clock.limitMs>0&&(s.clock.mode!=TimerMode::PerTurn||turn)){int width=r.w-32;p.fill({r.x+16,r.y+373,width,5},p.p.panel2);int bar=static_cast<int>(width*std::clamp(double(ms)/s.clock.limitMs,0.0,1.0));p.fill({r.x+16,r.y+373,bar,5},clockColor==p.p.ink?p.p.accent:clockColor);}}
+    void renderGame(Painter& p){auto& s=session.state;bool live=playing(),interact=humanTurn()&&modal==Modal::None&&window.width()>=700&&window.height()>=460;GameState replay;const GameState* view=&s;if(modal==Modal::Replay&&rules::replayFrame(s,replayIndex,replay))view=&replay;
+        title(p,modal==Modal::Replay?"XEM LẠI":live?"ĐANG THI ĐẤU":resultLabel(s),seriesLabel(s)+"  /  "+std::to_string(s.rows)+" x "+std::to_string(s.cols));p.board(*view,session.cursor,interact,modal==Modal::None?std::clamp(std::chrono::duration<double>(Clock::now()-moveAt).count()/0.35,0.0,1.0):1.0);playerPanel(p,{30,137,235,390},true,*view);playerPanel(p,{935,137,235,390},false,*view);p.panel({30,550,235,90});p.center({40,557,215,30},"NƯỚC ĐI  "+std::to_string(view->moveCount),19,p.p.ink,true);p.center({40,592,215,28},"Hòa  "+std::to_string(s.scoreDraw),17,p.p.muted);p.panel({935,550,235,90});p.center({945,557,215,30},s.aiDifficulty==AiDifficulty::None?"HAI NGƯỜI":s.aiDifficulty==AiDifficulty::Easy?"AI DỄ":s.aiDifficulty==AiDifficulty::Medium?"AI VỪA":"AI KHÓ",18,p.p.ink,true);p.center({945,592,215,28},s.blockBothEnds?"Chặn hai đầu BẬT":"Chặn hai đầu TẮT",15,p.p.muted);
+        if(modal==Modal::Replay){actions.clear();btn(p,{324,668,170,42},"Trước",[this]{if(replayIndex>0)--replayIndex;},false,replayIndex>0);btn(p,{515,668,170,42},"Nước tiếp",[this]{if(replayIndex<session.state.history.size())++replayIndex;},false,replayIndex<s.history.size());btn(p,{706,668,170,42},"Quay lại",[this]{closeModal();},true);footer(p,"Xem lại "+std::to_string(replayIndex)+" / "+std::to_string(s.history.size())+(replayIndex?"  /  "+eventLabel(s.history[replayIndex-1]):"  /  Vị trí ban đầu"));return;}
+        if(live){btn(p,{30,667,133,43},"Hoàn tác [U]",[this]{notice.clear();session.undo();},false,!session.aiTurn());btn(p,{173,667,133,43},"Dừng [P]",[this]{setModal(Modal::Pause);});btn(p,{316,667,133,43},"Lưu [L]",[this]{openSave();});btn(p,{459,667,133,43},"Tải [T]",[this]{openLoad();});btn(p,{602,667,133,43},"Lịch sử [I]",[this]{historyPage=0;setModal(Modal::History);});btn(p,{745,667,133,43},"Xem lại [V]",[this]{replayIndex=0;setModal(Modal::Replay);});btn(p,{888,667,133,43},"Hòa [H]",[this]{setModal(Modal::Draw);},false,interact);btn(p,{1031,667,139,43},"Đầu hàng [R]",[this]{setModal(Modal::Resign);},false,interact);}
+        else {btn(p,{30,667,200,43},stats::seriesFinished(s)?"Loạt mới [Y]":"Ván tiếp [Y]",[this]{next(false);},true);btn(p,{240,667,215,43},"Đổi quân [B]",[this]{next(true);});btn(p,{465,667,170,43},"Lịch sử [I]",[this]{historyPage=0;setModal(Modal::History);});btn(p,{645,667,170,43},"Xem lại [V]",[this]{replayIndex=0;setModal(Modal::Replay);});btn(p,{825,667,165,43},"Lưu [L]",[this]{openSave();});btn(p,{1000,667,170,43},"Menu",[this]{autosaveMenu();});}
+        footer(p,live?(window.width()<700||window.height()<460?"Hãy mở rộng cửa sổ để tiếp tục.":session.aiTurn()?"Máy đang suy nghĩ...":session.message):endLabel(s.endReason)+"  /  "+seriesLabel(s));}
+    void renderModal(Painter& p){if(modal==Modal::None||modal==Modal::Replay)return;actions.clear();p.fill({270,133,660,490},p.p.ground);p.panel({280,143,640,470});p.border({280,143,640,470},p.p.accent,2);auto heading=[&](const std::string& h,const std::string& sub){p.center({300,169,600,38},h,29,p.p.ink,true);p.center({300,213,600,28},sub,17,p.p.muted);};auto back=[&](){btn(p,{320,551,560,42},"Quay lại",[this]{closeModal();});};
+        if(modal==Modal::Pause){heading("TẠM DỪNG","Đồng hồ trận đấu đang dừng.");btn(p,{320,270,560,48},"Tiếp tục",[this]{closeModal();},true);btn(p,{320,330,560,48},"Lưu thành...",[this]{openSave(true);});btn(p,{320,390,560,48},"Tự lưu và về menu",[this]{autosaveMenu();});btn(p,{320,450,560,48},"Hình nền: "+themes[theme]+"  >",[this]{changeTheme((theme+1)%3);});btn(p,{320,551,560,42},"Thoát trò chơi",[this]{tryExit();});}
+        else if(modal==Modal::Save){heading("LƯU VÁN CỜ","Tên tệp: chữ không dấu, số, _ hoặc -");field(p,{320,270,560,48},input,3);btn(p,{320,340,560,48},"Lưu",[this]{save(false);},true);back();}
+        else if(modal==Modal::Overwrite){heading("GHI ĐÈ BẢN LƯU?",input+" đã tồn tại.");btn(p,{320,300,560,48},"Ghi đè",[this]{save(true);},true);btn(p,{320,370,560,48},"Hủy",[this]{setModal(Modal::Save);editField=3;});}
+        else if(modal==Modal::Load){heading("TẢI VÁN CỜ","Chọn bản lưu hoặc nhập tên tệp.");constexpr int pageSize=4;for(int i=0;i<pageSize;++i){int index=loadPage*pageSize+i;if(index>=static_cast<int>(files.size()))break;auto name=files[index];btn(p,{320,252+i*42,560,37},name,[this,name]{load(name);});}if(files.empty())p.center({320,252,560,38},"Không tìm thấy bản lưu.",17,p.p.muted);btn(p,{320,423,118,35},"Trước",[this]{--loadPage;},false,loadPage>0);btn(p,{762,423,118,35},"Tiếp",[this]{++loadPage;},false,(loadPage+1)*pageSize<static_cast<int>(files.size()));field(p,{320,472,420,42},input,3);btn(p,{750,472,130,42},"Tải",[this]{load(input);},true);back();}
+        else if(modal==Modal::ReplaceLoad){heading("THAY VÁN ĐANG CHƠI?","Tải "+pendingLoad+" sẽ thay bàn cờ hiện tại.");p.center({320,257,560,30},"Ván hiện tại được lưu riêng trước khi thay.",16,p.p.muted);btn(p,{320,300,560,48},"Lưu phục hồi và tải",[this]{replaceLoad();},true);btn(p,{320,370,560,48},"Hủy - giữ ván hiện tại",[this]{setModal(Modal::Load);});}
+        else if(modal==Modal::History){heading("LỊCH SỬ NƯỚC ĐI","Các lượt kể từ vị trí đầu hoặc lúc tải");const auto& h=session.state.history;constexpr int count=7;for(int i=0;i<count;++i){auto index=static_cast<std::size_t>(historyPage*count+i);if(index>=h.size())break;p.text(330,255+i*30,std::to_string(index+1)+".  "+eventLabel(h[index]),18,p.p.ink);}if(h.empty())p.center({320,255,560,40},"Chưa có lượt nào được ghi.",18,p.p.muted);btn(p,{320,488,160,42},"Trước",[this]{--historyPage;},false,historyPage>0);btn(p,{720,488,160,42},"Tiếp",[this]{++historyPage;},false,static_cast<std::size_t>((historyPage+1)*count)<h.size());back();}
+        else {std::string h,sub;switch(modal){case Modal::Resign:h="ĐẦU HÀNG?";sub="Người đang đi sẽ thua ván này.";break;case Modal::Draw:h="ĐỒNG Ý HÒA?";sub=session.state.aiDifficulty==AiDifficulty::None?"Người chơi còn lại cần đồng ý.":"Máy đồng ý hòa.";break;default:h="THOÁT TRÒ CHƠI?";sub="Ván hiện tại sẽ được tự động lưu.";break;}heading(h,sub);btn(p,{320,300,560,52},"Xác nhận",[this]{if(modal==Modal::Resign){session.resign();closeModal();}else if(modal==Modal::Draw){session.draw();closeModal();}else confirmExit();},true);btn(p,{320,374,560,52},"Hủy",[this]{closeModal();});}
+        if(!notice.empty())p.center({300,614,600,28},notice,15,p.p.ink);}
+    void render(){if(window.width()<=0||window.height()<=0)return;Painter p(window,theme);p.background();actions.clear();switch(screen){case Screen::Menu:renderMenu(p);break;case Screen::Setup:renderSetup(p);break;case Screen::Settings:renderSettings(p);break;case Screen::Help:renderHelp(p);break;case Screen::Game:renderGame(p);break;}renderModal(p);if(focus>=0&&focus<static_cast<int>(actions.size())){auto r=actions[focus].r;p.border({r.x-3,r.y-3,r.w+6,r.h+6},p.p.accent,2);}window.present();}
+    void key(int k){if(k==F11){window.fullscreen();return;}if(editField){std::string& s=editField==1?cfg.xName:editField==2?cfg.oName:input;std::size_t max=editField==3?30:MAX_PLAYER_NAME_LENGTH;if(k==Backspace&&!s.empty()){s.pop_back();return;}if(k>=32&&k<=126&&s.size()<max){s.push_back(static_cast<char>(k));return;}if(k==Enter){if(modal==Modal::Save)save(false);else if(modal==Modal::Load)load(input);else editField=0;return;}if(k==Tab){editField=0;}}
+        if(k==Tab&&!actions.empty()){focus=(focus+1)%static_cast<int>(actions.size());return;}
+        if(k==Enter&&focus>=0&&focus<static_cast<int>(actions.size())){auto fn=actions[focus].fn;fn();return;}
+        if(k==Escape)focus=-1;
+        if((screen!=Screen::Game||modal!=Modal::None)&&modal!=Modal::Replay&&(k==Up||k==Down)&&!actions.empty()){int n=static_cast<int>(actions.size());focus=focus<0?(k==Down?0:n-1):(focus+(k==Down?1:n-1))%n;return;}
+        int low=k>=0&&k<128?std::tolower(static_cast<unsigned char>(k)):k;
+        if(modal!=Modal::None){if(k==Escape){if(modal==Modal::ReplaceLoad)setModal(Modal::Load);else closeModal();return;}if(modal==Modal::Replay){if((k==Left||low=='a')&&replayIndex>0)--replayIndex;if((k==Right||low=='d')&&replayIndex<session.state.history.size())++replayIndex;}if(modal==Modal::Pause&&low=='p')closeModal();return;}
+        if(screen!=Screen::Game){if(k==Escape){if(screen==Screen::Menu)tryExit();else setScreen(Screen::Menu);}return;}
+        if(low=='l'){openSave();return;}if(low=='t'){openLoad();return;}if(low=='i'){historyPage=0;setModal(Modal::History);return;}if(low=='v'){replayIndex=0;setModal(Modal::Replay);return;}
+        if(!playing()){if(low=='y')next(false);else if(low=='b')next(true);else if(low=='m'||k==Escape)autosaveMenu();return;}
+        if(low=='p'||k==Escape){setModal(Modal::Pause);return;}if(!humanTurn()||window.width()<700||window.height()<460)return;
+        if(low=='u'){notice.clear();session.undo();return;}if(low=='r'){setModal(Modal::Resign);return;}if(low=='h'){setModal(Modal::Draw);return;}auto& cur=session.cursor;auto& s=session.state;if(k==Up||k==Down||k==Left||k==Right||low=='w'||low=='a'||low=='s'||low=='d')focus=-1;if(k==Up||low=='w')cur.row=std::max(0,cur.row-1);if(k==Down||low=='s')cur.row=std::min(s.rows-1,cur.row+1);if(k==Left||low=='a')cur.col=std::max(0,cur.col-1);if(k==Right||low=='d')cur.col=std::min(s.cols-1,cur.col+1);if(k==Enter)clickMove(cur);}
+    void event(const Event& e){if(e.type==EventType::Deactivate){if(playing()&&modal==Modal::None)setModal(Modal::Pause);return;}if(e.type==EventType::Close){tryExit();return;}if(e.type==EventType::Key){key(e.key);return;}focus=-1;View v(window.width(),window.height());for(auto i=actions.rbegin();i!=actions.rend();++i)if(v.hit(i->r,e.x,e.y)){auto fn=i->fn;fn();return;}if(screen==Screen::Game&&modal==Modal::None&&humanTurn()&&window.width()>=700&&window.height()>=460){BoardLayout b(session.state.rows,session.state.cols);clickMove(b.pick(v,e.x,e.y));}else editField=0;}
+public:
+    explicit App(Window& w):window(w){prefs=readPreferences();theme=prefs.theme;cfg.block=prefs.block;cfg.sound=prefs.sound;}
+    void accountClock(){auto now=Clock::now();if(playing()&&modal==Modal::None&&window.width()>=700&&window.height()>=460){auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-last).count();if(ms>0){auto result=session.tick(ms);last+=std::chrono::milliseconds(ms);if(result!=rules::TickResult::NoChange)notice.clear();}}else last=now;}
+    int run(){while(running){accountClock();render();for(const auto& e:window.poll()){if(!running)break;accountClock();render();event(e);if(running)render();}accountClock();if(running&&playing()&&modal==Modal::None&&session.aiTurn()&&Clock::now()>=aiAt&&window.width()>=700&&window.height()>=460){notice.clear();if(session.playAi(rng)){moveAt=Clock::now();if(session.state.soundEnabled)window.bell();}last=Clock::now();aiAt=last+std::chrono::milliseconds(230);}std::this_thread::sleep_for(std::chrono::milliseconds(25));}return 0;}
+};
+}
+int runPixel(){Window window(1200,760,"Caro 3.0 - Pixel Edition");if(!window.valid()){std::cerr<<"Cannot open graphical display. Use the console caro executable.\n";return 1;}return App(window).run();}
+}
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int){return caro::pixel::runPixel();}
+#else
+int main(){return caro::pixel::runPixel();}
+#endif

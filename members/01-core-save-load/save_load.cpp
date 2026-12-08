@@ -1,10 +1,12 @@
 #include "save_load.hpp"
 #include "win_checker.hpp"
+#include "match_history.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 
 namespace fs = std::filesystem;
 
@@ -65,6 +67,15 @@ bool isValidFilename(const std::string& filename) {
             return false;
         }
     }
+    // Windows reserves these device names even with an extension. Reject them
+    // on all platforms so a portable save cannot accidentally target a device.
+    std::string upper = stem;
+    std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) {
+        return static_cast<char>(std::toupper(c));
+    });
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL") return false;
+    if (upper.size() == 4 && (upper.compare(0,3,"COM") == 0 || upper.compare(0,3,"LPT") == 0)
+        && upper[3] >= '0' && upper[3] <= '9') return false;
 
     return true;
 }
@@ -99,9 +110,15 @@ std::vector<std::string> listSavedGames() {
         return files;
     }
 
-    for (const auto& entry : fs::directory_iterator(SAVE_DIRECTORY, ec)) {
-        if (entry.is_regular_file()) {
-            const std::string filename = entry.path().filename().string();
+    // Use the non-throwing filesystem overloads for inaccessible entries and
+    // enumeration errors. A broken save folder must not terminate the menu.
+    for (fs::directory_iterator it(SAVE_DIRECTORY, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code entryError;
+        const auto& entry = *it;
+        if (entry.is_regular_file(entryError) && !entryError) {
+            // u8string avoids a locale-dependent conversion for non-ASCII
+            // filenames on Windows; only the portable ASCII subset is listed.
+            const std::string filename = entry.path().filename().u8string();
             if (isValidFilename(filename) && entry.path().extension() == SAVE_EXTENSION) {
                 files.push_back(filename);
             }
@@ -137,7 +154,10 @@ SaveResult saveGame(const caro::core::GameState& state, const std::string& filen
     }
 
     // 5. Mở tệp để ghi
-    std::ofstream outFile(fullPath, std::ios::out | std::ios::trunc);
+    // Stage in the same directory, then replace. Failed writes preserve the previous save.
+    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::string tempPath = fullPath + ".tmp-" + std::to_string(suffix);
+    std::ofstream outFile(tempPath, std::ios::out | std::ios::trunc);
     if (!outFile.is_open()) {
         return {SaveCode::CannotOpenFile, "Khong the mo tap tin de ghi du lieu."};
     }
@@ -168,12 +188,29 @@ SaveResult saveGame(const caro::core::GameState& state, const std::string& filen
         outFile << "\n";
     }
 
+    const auto& clock = state.clock;
+    outFile << "MATCH " << state.blockBothEnds << ' ' << state.soundEnabled << ' '
+            << static_cast<int>(state.endReason) << ' ' << state.skippedX << ' ' << state.skippedO << "\n";
+    outFile << "CLOCK " << static_cast<int>(clock.mode) << ' ' << clock.skipOnTimeout << ' '
+            << clock.limitMs << ' ' << clock.xMs << ' ' << clock.oMs << ' ' << clock.sharedMs << "\n";
+    outFile << "AI " << static_cast<int>(state.aiDifficulty) << ' ' << static_cast<int>(state.humanSide) << "\n";
+    outFile << "SERIES " << state.seriesLimit << "\n";
+    outFile << "HISTORY " << state.historyEnabled << ' ' << state.historyBaseLast.row << ' '
+            << state.historyBaseLast.col << ' ' << state.history.size() << "\n";
+    for (const auto& e:state.history)
+        outFile << "TURN " << static_cast<int>(e.player) << ' ' << e.position.row << ' ' << e.position.col
+                << ' ' << e.xMs << ' ' << e.oMs << ' ' << e.sharedMs << "\n";
     outFile.flush();
+    outFile.close();
     if (!outFile.good()) {
+        fs::remove(tempPath,ec);
         return {SaveCode::WriteError, "Da xay ra loi trong qua trinh ghi du lieu vao tap tin."};
     }
-
-    outFile.close();
+    fs::rename(tempPath,fullPath,ec);
+    if (ec) {
+        fs::remove(tempPath,ec);
+        return {SaveCode::WriteError, "Khong the thay the tep luu. Ban cu duoc giu nguyen."};
+    }
     return {SaveCode::Success, "Da luu van co vao " + fullPath};
 }
 
@@ -210,7 +247,7 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
     if (!(inFile >> tag >> version) || tag != "VERSION") {
         return {LoadCode::CorruptedHeader, "Tap tin khong hop le: Dinh dang phien ban sai."};
     }
-    if (version != FILE_VERSION) {
+    if (version != 1 && version != 2 && version != 3 && version != FILE_VERSION) {
         return {LoadCode::UnsupportedVersion, "Phien ban file khong duoc ho tro (ho tro phien ban " + std::to_string(FILE_VERSION) + ")."};
     }
 
@@ -331,6 +368,48 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
         }
     }
 
+    if (version >= 2) {
+        int blocked, sound, reason, mode, skip;
+        auto& c = tempState.clock;
+        if (!(inFile >> tag >> blocked >> sound >> reason >> tempState.skippedX >> tempState.skippedO) ||
+            tag != "MATCH" || blocked < 0 || blocked > 1 || sound < 0 || sound > 1 || reason < 0 || reason > 5 ||
+            !(inFile >> tag >> mode >> skip >> c.limitMs >> c.xMs >> c.oMs >> c.sharedMs) ||
+            tag != "CLOCK" || mode < 0 || mode > 3 || skip < 0 || skip > 1) {
+            return {LoadCode::InvalidData, "Thong tin MATCH/CLOCK khong hop le."};
+        }
+        tempState.blockBothEnds = blocked != 0;
+        tempState.soundEnabled = sound != 0;
+        tempState.endReason = static_cast<core::EndReason>(reason);
+        c.mode = static_cast<core::TimerMode>(mode);
+        c.skipOnTimeout = skip != 0;
+    }
+
+    if (version >= 3) {
+        int difficulty, side;
+        if (!(inFile >> tag >> difficulty >> side) || tag != "AI" || difficulty < 0 || difficulty > 3 || side < 1 || side > 2)
+            return {LoadCode::InvalidData, "Thong tin AI khong hop le."};
+        tempState.aiDifficulty=static_cast<core::AiDifficulty>(difficulty);
+        tempState.humanSide=static_cast<core::Player>(side);
+    }
+
+    if (version >= 4) {
+        int enabled;
+        std::size_t count;
+        if (!(inFile >> tag >> tempState.seriesLimit) || tag != "SERIES" ||
+            !(inFile >> tag >> enabled >> tempState.historyBaseLast.row >> tempState.historyBaseLast.col >> count) ||
+            tag != "HISTORY" || enabled < 0 || enabled > 1 || count > rules::MAX_HISTORY_EVENTS || (!enabled && count))
+            return {LoadCode::InvalidData, "Thong tin SERIES/HISTORY khong hop le."};
+        tempState.historyEnabled=enabled!=0;
+        for (std::size_t i=0;i<count;++i) {
+            int player; core::TurnEvent e;
+            if (!(inFile >> tag >> player >> e.position.row >> e.position.col >> e.xMs >> e.oMs >> e.sharedMs) ||
+                tag != "TURN" || player < 1 || player > 2)
+                return {LoadCode::InvalidData, "Du lieu lich su khong hop le."};
+            e.player=static_cast<core::Player>(player);
+            tempState.history.push_back(e);
+        }
+    }
+
     // 14. Từ chối nếu còn dữ liệu không phải khoảng trắng sau bàn cờ
     char trailingChar = 0;
     if (inFile >> trailingChar) {
@@ -342,32 +421,59 @@ LoadResult loadGame(const std::string& filename, caro::core::GameState& outState
         return {LoadCode::InvalidData, "Du lieu van co mau thuan logic (so quan, luot di hoac toa do cuoi)."};
     }
 
-    // 16. Kiểm tra trạng thái kết quả ván cờ bằng checker của TV02
-    if (tempState.status == core::GameStatus::XWon) {
-        const bool validLastMoveWin =
-            core::isValidPosition(tempState, tempState.lastMove.row, tempState.lastMove.col) &&
-            core::getCell(tempState, tempState.lastMove.row, tempState.lastMove.col) == core::Cell::X &&
-            !rules::findWinningLine(tempState, tempState.lastMove).empty();
-        if (!validLastMoveWin && !rules::hasWinningLine(tempState, core::Cell::X)) {
-            return {LoadCode::InvalidData, "Trang thai XWon nhung khong co chuoi thang cua X tren ban co."};
-        }
-    } else if (tempState.status == core::GameStatus::OWon) {
-        const bool validLastMoveWin =
-            core::isValidPosition(tempState, tempState.lastMove.row, tempState.lastMove.col) &&
-            core::getCell(tempState, tempState.lastMove.row, tempState.lastMove.col) == core::Cell::O &&
-            !rules::findWinningLine(tempState, tempState.lastMove).empty();
-        if (!validLastMoveWin && !rules::hasWinningLine(tempState, core::Cell::O)) {
-            return {LoadCode::InvalidData, "Trang thai OWon nhung khong co chuoi thang cua O tren ban co."};
-        }
-    } else if (tempState.status == core::GameStatus::Draw) {
-        if (!rules::isBoardFull(tempState)) {
-            return {LoadCode::InvalidData, "Trang thai Draw nhung ban co chua day."};
-        }
-    } else if (tempState.status == core::GameStatus::Playing) {
-        if (rules::isBoardFull(tempState)) {
-            return {LoadCode::InvalidData, "Trang thai Playing nhung ban co da day."};
-        }
+    // Preserve legacy validation for V1 and V2 states without an explicit end reason.
+    using core::GameStatus;
+    using core::EndReason;
+    using core::TimerMode;
+    const rules::Settings savedRules{tempState.blockBothEnds, tempState.soundEnabled};
+    const auto status = tempState.status;
+    const auto reason = tempState.endReason;
+    const auto& c = tempState.clock;
+    const auto loserTime = tempState.currentTurn == core::Player::PlayerX ? c.xMs : c.oMs;
+    const auto opponentWon = tempState.currentTurn == core::Player::PlayerX ? GameStatus::OWon : GameStatus::XWon;
+    const bool xWin = rules::hasWinningLine(tempState, core::Cell::X, savedRules);
+    const bool oWin = rules::hasWinningLine(tempState, core::Cell::O, savedRules);
+    const bool full = rules::isBoardFull(tempState);
+    bool validResult = false;
+    if (reason == EndReason::Timeout) {
+        validResult = !full && !xWin && !oWin && (
+            (c.mode == TimerMode::WholeMatch && c.sharedMs == 0 && status == GameStatus::Draw) ||
+            ((c.mode == TimerMode::PerPlayer || c.mode == TimerMode::PerTurn) &&
+             loserTime == 0 && status == opponentWon && (!c.skipOnTimeout ||
+             (tempState.currentTurn == core::Player::PlayerX ? tempState.skippedX : tempState.skippedO) == 1000000000)));
+    } else if (reason == EndReason::Resignation) {
+        validResult = !full && !xWin && !oWin && status == opponentWon;
+    } else if (reason == EndReason::AgreedDraw) {
+        validResult = !full && !xWin && !oWin && status == GameStatus::Draw;
+    } else if (reason == EndReason::FiveInRow) {
+        validResult = (status == GameStatus::XWon && xWin && !oWin) || (status == GameStatus::OWon && oWin && !xWin);
+    } else if (reason == EndReason::BoardFull) {
+        validResult = status == GameStatus::Draw && full && !xWin && !oWin;
+    } else if (reason == EndReason::None) {
+        // Historical files did not persist blockBothEnds, so keep their original checks.
+        validResult = (status == GameStatus::XWon && xWin) || (status == GameStatus::OWon && oWin) ||
+            (status == GameStatus::Draw && full) || (status == GameStatus::Playing && !full);
     }
+    if (reason == EndReason::Timeout || reason == EndReason::Resignation || reason == EndReason::AgreedDraw) {
+        const auto xTurns = static_cast<std::int64_t>(rules::countStones(tempState,core::Cell::X)) + tempState.skippedX;
+        const auto oTurns = static_cast<std::int64_t>(rules::countStones(tempState,core::Cell::O)) + tempState.skippedO;
+        validResult = validResult && tempState.currentTurn == (xTurns == oTurns ? core::Player::PlayerX : core::Player::PlayerO);
+    }
+    // Explicit board-ending results must agree with the last actual move.
+    // Leave legacy EndReason::None checks intact for historical files.
+    if (reason == EndReason::FiveInRow || reason == EndReason::BoardFull) {
+        const auto xTurns = static_cast<std::int64_t>(rules::countStones(tempState,core::Cell::X)) + tempState.skippedX;
+        const auto oTurns = static_cast<std::int64_t>(rules::countStones(tempState,core::Cell::O)) + tempState.skippedO;
+        const auto lastPlayer = xTurns == oTurns ? core::Player::PlayerO : core::Player::PlayerX;
+        validResult = validResult && tempState.currentTurn==lastPlayer &&
+            core::getCell(tempState,tempState.lastMove.row,tempState.lastMove.col)==core::playerToCell(lastPlayer);
+        if(reason == EndReason::FiveInRow)
+            validResult = validResult && status==(lastPlayer==core::Player::PlayerX?GameStatus::XWon:GameStatus::OWon) &&
+                !rules::findWinningLine(tempState,tempState.lastMove,savedRules).empty();
+    }
+    if (!validResult) return {LoadCode::InvalidData, "Trang thai ket qua khong khop ban co / dong ho."};
+
+    if (!rules::validateHistory(tempState)) return {LoadCode::InvalidData, "Lich su khong khop ban co/dong ho."};
 
     // 17. Hợp lệ hoàn toàn -> gán vào outState
     outState = tempState;

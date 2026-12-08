@@ -1,155 +1,111 @@
 #include "console_render.hpp"
+#include <algorithm>
 #include <iomanip>
-#include <iostream>
+#include <sstream>
 
 namespace caro::ui {
-
-void drawCellStyled(
-    int row,
-    int col,
-    const std::string& threeChars,
-    caro::console::Color fg,
-    caro::console::Color bg) {
-    const int screenX = BOARD_ORIGIN_X + col * CELL_WIDTH + 1;
-    const int screenY = BOARD_ORIGIN_Y + row * CELL_HEIGHT + 1;
-
-    console::GotoXY(screenX, screenY);
-    console::SetColor(fg, bg);
-    if (threeChars.size() >= 3) {
-        std::cout << threeChars.substr(0, 3);
-    } else {
-        std::cout << std::left << std::setw(3) << threeChars;
-    }
-    console::ResetColor();
+namespace {
+Layout layout;
+using console::Color;
+std::string centered(const std::string& s, int width) {
+    return s.size() >= static_cast<std::size_t>(width) ? s.substr(0,width) :
+        std::string((width-s.size())/2,' ') + s;
 }
-
-void drawCell(const caro::core::GameState& state, int row, int col, bool isCursor) {
-    if (!core::isValidPosition(state, row, col)) {
+}
+Layout calculateLayout(console::WindowSize window, int rows, int cols) {
+    Layout l;
+    l.window = window;
+    if (rows <= 0 || cols <= 0 || window.cols < 1 || window.rows < 1) return l;
+    // Prefer roomy cells; compact 2-char cells and single-line rows on smaller screens.
+    for (int cw : {4,3,2}) {
+        for (int ch : {2,1}) {
+            int bw = cols*cw+1;
+            int bh = rows*ch+1+(ch==1 ? 1 : 0);
+            int content = std::max(bh, 10);
+            int bx = (window.cols-bw)/2;
+            if (bx-3-l.panelWidth < 1 || bx+bw+3+l.panelWidth >= window.cols-1 ||
+                content+8 > window.rows) continue;
+            l.cellWidth=cw; l.cellHeight=ch; l.boardWidth=bw; l.boardHeight=bh;
+            l.boardX=bx; l.boardY=3+(window.rows-8-content)/2;
+            l.leftX=bx-3-l.panelWidth; l.rightX=bx+bw+3;
+            l.panelY=l.boardY+(content-10)/2;
+            l.promptY=l.boardY+content+1;
+            l.fits=true;
+            return l;
+        }
+    }
+    return l;
+}
+const Layout& currentLayout() { return layout; }
+void drawCellStyled(int row, int col, const std::string& chars, Color fg, Color bg) {
+    if (!layout.fits || !console::SameSize(layout.window,console::GetWindowSize())) return;
+    int width=layout.cellWidth-1;
+    std::string content=chars;
+    if (width < 3) {
+        const char sym=chars.size()>1 ? chars[1] : ' ';
+        content=std::string(1,sym);
+        if (width==2) content += ' ';
+    }
+    content.resize(width,' ');
+    console::WriteAt(layout.boardX+col*layout.cellWidth+1,
+        layout.boardY+row*layout.cellHeight+1,content,fg,bg);
+}
+void drawCell(const core::GameState& s,int row,int col,bool cursor) {
+    if (!core::isValidPosition(s,row,col)) return;
+    const auto cell=core::getCell(s,row,col);
+    const bool last=s.lastMove==core::Position{row,col};
+    char sym=cell==core::Cell::X?'X':cell==core::Cell::O?'O':cursor?'+':' ';
+    std::string content=last && cell!=core::Cell::Empty ? std::string("[")+sym+"]" : std::string(" ")+sym+" ";
+    Color fg=cell==core::Cell::X?Color::Red:cell==core::Cell::O?Color::Blue:Color::Black;
+    Color bg=cursor?Color::BrightYellow:last?Color::BrightCyan:Color::Black;
+    drawCellStyled(row,col,content,fg,bg);
+}
+void drawCursor(const core::GameState& s,core::Position old,core::Position next) {
+    if (old!=next) drawCell(s,old.row,old.col,false);
+    drawCell(s,next.row,next.col,true);
+}
+void drawBoardFrame(const core::GameState& s,core::Position cursor) {
+    layout=calculateLayout(console::GetWindowSize(),s.rows,s.cols);
+    if (!layout.fits) {
+        console::WriteAt(0,0,"CARO - Cua so qua nho",Color::Red);
+        console::WriteAt(0,1,"Phong to cua so de tiep tuc.");
+        console::WriteAt(0,2,"Esc: Tam dung / ve menu");
         return;
     }
-
-    const core::Cell cell = core::getCell(state, row, col);
-    const bool isLast = (state.lastMove.row == row && state.lastMove.col == col);
-
-    char sym = ' ';
-    if (cell == core::Cell::X) {
-        sym = 'X';
-    } else if (cell == core::Cell::O) {
-        sym = 'O';
+    auto& l=layout;
+    const std::string title="C A R O  |  "+std::to_string(s.rows)+" x "+std::to_string(s.cols)+"  |  NHOM 10";
+    console::WriteAt(std::max(0,(l.window.cols-static_cast<int>(title.size()))/2),1,title,Color::Blue);
+    std::string horizontal="+";
+    for(int c=0;c<s.cols;++c) horizontal+=std::string(l.cellWidth-1,'-')+"+";
+    for(int c=0;c<s.cols;++c) {
+        const std::string label=s.cols<=26?std::string(1,static_cast<char>('A'+c)):std::to_string(c+1);
+        console::WriteAt(l.boardX+c*l.cellWidth+1,l.boardY-1,centered(label,l.cellWidth-1),Color::Blue);
     }
-
-    std::string content = "   ";
-    if (cell != core::Cell::Empty) {
-        if (isLast) {
-            content = std::string("[") + sym + "]";
-        } else {
-            content = std::string(" ") + sym + " ";
-        }
-    } else if (isCursor) {
-        content = " + ";
+    console::WriteAt(l.boardX,l.boardY,horizontal,Color::Gray);
+    for(int r=0;r<s.rows;++r) {
+        const int y=l.boardY+r*l.cellHeight+1;
+        if(l.cellHeight==2 && r>0) console::WriteAt(l.boardX,y-1,horizontal,Color::Gray);
+        const std::string row=std::to_string(r+1);
+        console::WriteAt(l.boardX-1-static_cast<int>(row.size()),y,row,Color::Blue);
+        std::string vertical="|";
+        for(int c=0;c<s.cols;++c) vertical+=std::string(l.cellWidth-1,' ')+"|";
+        console::WriteAt(l.boardX,y,vertical,Color::Gray);
+        for(int c=0;c<s.cols;++c) drawCell(s,r,c,cursor==core::Position{r,c});
     }
-
-    console::Color fg = console::Color::White;
-    console::Color bg = console::Color::Black;
-
-    if (isCursor) {
-        bg = console::Color::BrightYellow;
-        if (cell == core::Cell::X) {
-            fg = console::Color::Red;
-        } else if (cell == core::Cell::O) {
-            fg = console::Color::Blue;
-        } else {
-            fg = console::Color::Black;
-        }
-    } else {
-        bg = console::Color::Black;
-        if (cell == core::Cell::X) {
-            fg = console::Color::BrightRed;
-        } else if (cell == core::Cell::O) {
-            fg = console::Color::BrightBlue;
-        } else {
-            fg = console::Color::Gray;
-        }
-    }
-
-    drawCellStyled(row, col, content, fg, bg);
+    console::WriteAt(l.boardX,l.boardY+l.boardHeight-1,horizontal,Color::Gray);
 }
-
-void drawCursor(
-    const caro::core::GameState& state,
-    caro::core::Position oldCursor,
-    caro::core::Position newCursor) {
-    if (oldCursor != newCursor && core::isValidPosition(state, oldCursor.row, oldCursor.col)) {
-        drawCell(state, oldCursor.row, oldCursor.col, false);
-    }
-    if (core::isValidPosition(state, newCursor.row, newCursor.col)) {
-        drawCell(state, newCursor.row, newCursor.col, true);
-    }
+void clearPromptArea(int y,int lines,int width) {
+    if (!layout.fits) return;
+    if (y<0) y=layout.promptY;
+    if (width<0) width=layout.window.cols-2;
+    for(int i=0;i<lines && y+i<layout.window.rows-1;++i)
+        console::WriteAt(1,y+i,std::string(std::max(0,width),' '));
 }
-
-void drawBoardFrame(const caro::core::GameState& state, caro::core::Position cursor) {
-    // Tiêu đề phía trên bàn cờ
-    console::GotoXY(BOARD_ORIGIN_X, 0);
-    console::SetColor(console::Color::BrightCyan, console::Color::Black);
-    std::cout << "=== CO CARO CONSOLE 12x12 (NHOM 10 - CSLT) ===";
-
-    // Chỉ số cột (0 .. cols-1)
-    console::GotoXY(BOARD_ORIGIN_X, BOARD_ORIGIN_Y - 1);
-    console::SetColor(console::Color::BrightYellow, console::Color::Black);
-    for (int c = 0; c < state.cols; ++c) {
-        std::cout << " " << std::setw(2) << c << " ";
-    }
-
-    // Lưới ngang + dọc
-    std::string horizontalBorder = "+";
-    for (int c = 0; c < state.cols; ++c) {
-        horizontalBorder += "---+";
-    }
-
-    for (int r = 0; r < state.rows; ++r) {
-        const int borderY = BOARD_ORIGIN_Y + r * CELL_HEIGHT;
-        const int cellY = borderY + 1;
-
-        console::GotoXY(BOARD_ORIGIN_X, borderY);
-        console::SetColor(console::Color::Gray, console::Color::Black);
-        std::cout << horizontalBorder;
-
-        // Chỉ số hàng bên trái
-        console::GotoXY(1, cellY);
-        console::SetColor(console::Color::BrightYellow, console::Color::Black);
-        std::cout << std::setw(2) << r << " ";
-
-        // Các vách dọc '|'
-        console::SetColor(console::Color::Gray, console::Color::Black);
-        for (int c = 0; c <= state.cols; ++c) {
-            console::GotoXY(BOARD_ORIGIN_X + c * CELL_WIDTH, cellY);
-            std::cout << "|";
-        }
-    }
-
-    // Đường biên đáy bàn cờ
-    console::GotoXY(BOARD_ORIGIN_X, BOARD_ORIGIN_Y + state.rows * CELL_HEIGHT);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << horizontalBorder;
-    console::ResetColor();
-
-    // Vẽ toàn bộ lòng ô
-    for (int r = 0; r < state.rows; ++r) {
-        for (int c = 0; c < state.cols; ++c) {
-            const bool isCur = (cursor.row == r && cursor.col == c);
-            drawCell(state, r, c, isCur);
-        }
-    }
+void drawPrompt(const std::string& text,int line,Color color) {
+    if (!layout.fits || !console::SameSize(layout.window,console::GetWindowSize())) return;
+    const int y=layout.promptY+line;
+    if (y>=layout.window.rows-1) return;
+    console::WriteAt(1,y,std::string(layout.window.cols-2,' '));
+    console::WriteAt(1,y,text,color);
 }
-
-void clearPromptArea(int startY, int lineCount, int width) {
-    console::ResetColor();
-    const std::string blank(static_cast<std::size_t>(width), ' ');
-    for (int i = 0; i < lineCount; ++i) {
-        console::GotoXY(PROMPT_ORIGIN_X, startY + i);
-        std::cout << blank;
-    }
-    std::cout << std::flush;
-}
-
 } // namespace caro::ui

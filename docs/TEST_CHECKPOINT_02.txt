@@ -1,0 +1,6 @@
+Linux C++17 checkpoint 02: make -j2 all test-layout; ./tests
+Original tests: TV01 73 passed, TV02/TV04 430 passed, total 503, zero failed.
+Layout cases: 12636; fitting: 6078; assertions passed: 72952.
+python qa/smoke_terminal.py: PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+CMake Release build + layout_tests + tests: PASS (same counts).
+No Windows runtime/toolchain; Windows UI not validated.

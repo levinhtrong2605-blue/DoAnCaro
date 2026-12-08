@@ -1,0 +1,18 @@
+Caro 3.0 checkpoint 01 - 08/12/2026
+Source: user supplied Caro_2.0.zip, archived upstream HEAD cd12418 per 2.0 PROGRESS (not freshly verified).
+Linux GNU C++ 14.2.0, CMake Release, C++17, -Wall -Wextra.
+Baseline CMake build and all 5 suites passed before adding GUI.
+New CMake build: console caro + native X11 caro_pixel + 6 CTest suites; no build warnings observed.
+CTest: 6/6 PASS.
+Separate final suite invocations:
+- original tests: 503 checks (73+430)
+- layout: 72,952 assertions
+- clock: 310 checks
+- AI: 2,377 checks (variable count because bounded search); 572 self-play moves
+- history: 1,510 checks
+- pixel layout/session: 17,720 checks (6 resolutions x 6 board sizes, edge hit-test, game controller, score, history, load, swap, clocks, AI)
+Actual X11 window driven with XTEST / Xvfb: PASS. 9x9 BO3 mouse clicks, occupied rejection, save+overwrite, resize to 900x570, undo, history/replay views, pause, autosave/menu, load, resignation, side swap, draw, menu/exit. Save files checked for dimensions, move count, series, status and scores. Screenshots captured from actual rendering, not mockups.
+No Windows compiler or Windows environment available, so Win32/GDI branch is implemented but not compiled or verified here. F11 X11 window manager fullscreen not tested (bare Xvfb).
+Not verified yet: full GUI AI/time flows under actual input, all legacy file variants via GUI, all 3 themes screenshot checks, OS close confirmation, keyboard-only/menu navigation, sanitizer on GUI, Windows acceptance.
+a050bb9f7bd22ee5fe019980a596ee28d79495417ee5f2610f42f1dfd378fbc9  /mnt/data/Caro_2.0.zip
+4efad04eb0363cbfad2cc249569ae178819ca48250a5c722ff5a3faeb350af46  /mnt/data/Final.zip
