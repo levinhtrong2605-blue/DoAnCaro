@@ -1,5 +1,23 @@
 # Changelog — Caro 2.0
 
+## 3.2.0 — Nâng cấp đồ hoạ Caro 3D (08/12/2026)
+- Luật chơi, API giữa Scene và Session, phím tắt và chế độ `--shot` giữ nguyên.
+- Shader mới (GLSL 330): ánh sáng tuyến tính + ACES Filmic, bóng đổ thật bằng shadow map 2048×2048 lọc PCF, vật liệu riêng cho quân (sơn mài), gỗ (satin), thiên nhiên (nhám), lá (xuyên sáng), tuyết/rêu phủ theo hướng mặt.
+- Vòm trời shader có mây cụm hai lớp, mặt trời/trăng có quầng, sao + ngân hà, lens flare ở cảnh ban ngày; mặt biển shader đổi màu theo độ sâu, caustics, bọt sóng.
+- Bàn cờ khung vát cạnh, rãnh lưới khắc sắc nét, Hoshi, toạ độ A–M / 1–13; quân X vát cạnh liền khối, quân O mịn hơn; cọc tiêu, ô hover, con trỏ và ô gợi ý có viền tối để nổi trên mọi nền.
+- Cảnh quan chi tiết cho cả 4 chủ đề (địa hình nhấp nhô, thông nhiều tầng, cây lá rộng mùa thu, dừa, đá, dương xỉ, hoa, nấm phát sáng, hiên gỗ, hàng rào, hải âu, cá heo, đàn chim, tuyết rơi ba lớp, đèn lồng đêm).
+- Texture có mipmap + lọc anisotropic 16x; HiDPI trên macOS; HUD tương phản cao, chú thích gợi ý có chấm màu; font UI atlas lớn hơn có mipmap.
+
+## 3.1.0 — Caro 3D Edition (08/12/2026)
+- Thêm bản đồ hoạ 3D `caro_3d` (thư mục `members/06-3d-edition/`) dùng raylib 5.5 / OpenGL 3.3, build trên Windows, Linux, macOS bằng `-DCARO_BUILD_3D=ON` hoặc `build_3d.sh` / `build_3d.cmd`.
+- Bàn cờ gỗ 3D, camera xoay/phóng to, shader ánh sáng + sương mù, chọn ô bằng tia chuột, chơi được bằng bàn phím theo hướng camera.
+- Hiệu ứng: quân rơi rồi nảy nhẹ, bụi gỗ khi chạm bàn, đường 5 quân phát sáng, giấy màu và pháo hoa khi thắng, chuyển cảnh mờ dần.
+- 4 chủ đề (Đêm rừng, Bình minh, Tuyết, Biển) và chế độ đổi cảnh theo giờ máy; nền sống động: sao nhấp nháy, trăng/mặt trời di chuyển, mây trôi, cây lắc, đom đóm, tuyết rơi, sóng biển, chim bay.
+- Gợi ý nước nguy hiểm (`threat_hints.cpp`, có bộ test `threat_hint_tests`), ô sáng khi rê chuột, bóng mờ quân sắp đặt, mũi tên đánh dấu nước vừa đi.
+- Âm thanh tổng hợp bằng code: tiếng đặt quân, nhạc nền 8-bit tự soạn, âm thắng/thua/hoà, pháo hoa.
+- Avatar pixel cho người chơi; robot AI đổi màu mắt/đèn và biểu cảm theo độ khó và diễn biến ván.
+- Bản Console và Pixel không đổi; CTest mặc định thêm `threat_hint_tests` (7 bộ).
+
 ## 3.0.1 — Đa nền tảng (08/12/2026)
 - Thêm backend đồ họa macOS `common/pixel_window_mac.mm` (Cocoa + Core Graphics, Retina, chữ tiếng Việt có dấu).
 - CMake build `caro_pixel` trên Windows, Linux và macOS (yêu cầu CMake ≥ 3.16).

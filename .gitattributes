@@ -5,3 +5,4 @@ Makefile text eol=lf
 *.cmd text eol=crlf
 *.png binary
 *.zip binary
+*.ttf binary

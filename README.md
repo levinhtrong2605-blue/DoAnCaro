@@ -3,6 +3,20 @@
 
 **Caro 3.0 — bản bàn giao mã nguồn, 08/12/2026.** Game đồ họa native chạy trên Windows (Win32/GDI), Linux (X11) và macOS (Cocoa), dùng chuột và bàn phím, ba hình nền pixel tự vẽ. Giữ nguyên 5 module C++17 và bản console 2.0 dự phòng. Không cần tải engine hoặc tài nguyên trả phí.
 
+## Bản 3D (Caro 3D Edition) – mới
+
+Bản đồ hoạ 3D thật dùng [raylib 5.5](https://www.raylib.com) (OpenGL 3.3): bàn cờ gỗ 3D xoay được, ánh sáng và sương mù bằng shader, 4 chủ đề cảnh sống động, hiệu ứng rơi/nảy/pháo hoa, nhạc nền 8-bit, avatar pixel và gợi ý nước nguy hiểm. Dùng chung luật, AI, đồng hồ và file lưu (`saves/`) với bản Console và Pixel. Bản Pixel 2D vẫn build như cũ; bản 3D chỉ build khi bật `CARO_BUILD_3D`.
+
+| Hệ điều hành | Cách chạy (lần đầu tự tải raylib, cần internet một lần) |
+|---|---|
+| Windows | `build_3d.cmd` (cần CMake + Visual Studio C++ hoặc MSYS2 MinGW); lần sau: `PLAY_CARO_3D.cmd` |
+| macOS | `sh build_3d.sh` hoặc bấm đúp `PLAY_CARO_3D.command` (cần Xcode CLT + `brew install cmake`) |
+| Linux | `sudo apt install build-essential cmake git libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev` rồi `sh build_3d.sh` |
+
+Đã có raylib cài sẵn (`brew install raylib`, MSYS2 `mingw-w64-x86_64-raylib`) thì CMake dùng luôn, hoặc build bằng Makefile: `make 3d && ./caro_3d`. Chi tiết tính năng, phím tắt và cấu trúc mã: [docs/CARO_3D.md](docs/CARO_3D.md). Ảnh chụp: [docs/3d_preview](docs/3d_preview).
+
+![Caro 3D – thắng ván, pháo hoa](docs/3d_preview/04_win_fireworks.png)
+
 ## Chạy nhanh bản đồ họa (Windows CMD)
 Giải nén vào thư mục mới, không ghi đè 2.0, rồi chạy:
 
@@ -11,7 +25,7 @@ cd /d D:\Caro_3.0\DoAnCaro
 build_pixel.cmd
 ```
 
-Script cần CMake và compiler C++17 đã có trên máy; build, chạy 6 CTest, rồi mở cửa sổ game. Sau khi build thành công, dùng `PLAY_CARO.cmd` để mở lại nhanh, giữ thư mục làm việc đúng nơi lưu game. Nếu sửa code, chạy lại `build_pixel.cmd`. Hướng dẫn và kết quả thực tế: [PIXEL_DEMO](docs/PIXEL_DEMO.md), [PIXEL_TEST_FINAL](docs/PIXEL_TEST_FINAL.txt), [Báo cáo nhóm](docs/BAO_CAO_PIXEL_FINAL.md). **Chưa kiểm thử trực tiếp Windows.** Phần 1–6 bên dưới mô tả bản Console 2.0 dự phòng (vẫn được giữ), không phải giao diện Pixel.
+Script cần CMake và compiler C++17 đã có trên máy; build, chạy 7 CTest, rồi mở cửa sổ game. Sau khi build thành công, dùng `PLAY_CARO.cmd` để mở lại nhanh, giữ thư mục làm việc đúng nơi lưu game. Nếu sửa code, chạy lại `build_pixel.cmd`. Hướng dẫn và kết quả thực tế: [PIXEL_DEMO](docs/PIXEL_DEMO.md), [PIXEL_TEST_FINAL](docs/PIXEL_TEST_FINAL.txt), [Báo cáo nhóm](docs/BAO_CAO_PIXEL_FINAL.md). **Chưa kiểm thử trực tiếp Windows.** Phần 1–6 bên dưới mô tả bản Console 2.0 dự phòng (vẫn được giữ), không phải giao diện Pixel.
 
 ## Chạy nhanh bản đồ họa (macOS / Linux)
 
@@ -22,7 +36,7 @@ Cần trình biên dịch C++17 và CMake:
 
 ```sh
 cd ~/DoAnCaro
-sh build_pixel.sh        # build, chạy 6 CTest, mở game
+sh build_pixel.sh        # build, chạy 7 CTest, mở game
 sh play_caro.sh          # các lần sau: mở lại nhanh
 ```
 

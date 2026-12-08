@@ -99,7 +99,7 @@ test-pixel: pixel_tests
 	./pixel_tests
 
 clean:
-	rm -rf caro caro.exe tests tests.exe layout_tests layout_tests.exe clock_tests clock_tests.exe ai_tests ai_tests.exe history_tests history_tests.exe caro_pixel caro_pixel.exe pixel_tests pixel_tests.exe build build_pixel
+	rm -rf caro caro.exe tests tests.exe layout_tests layout_tests.exe clock_tests clock_tests.exe ai_tests ai_tests.exe history_tests history_tests.exe caro_pixel caro_pixel.exe pixel_tests pixel_tests.exe build build_pixel caro_3d caro_3d.exe threat_hint_tests threat_hint_tests.exe build_3d
 
 .PHONY: test-layout
 test-layout:
@@ -126,3 +126,36 @@ test-history: history_tests
 
 history_tests: qa/test_history.cpp $(CORE_SRCS) members/04-gameplay-ui-stats/statistics.cpp
 	$(CXX) $(CXXFLAGS) $^ -o $@
+
+# ---- Caro 3D Edition (raylib) ----
+# Needs raylib >= 5.5 installed: macOS `brew install raylib`, MSYS2 `pacman -S mingw-w64-x86_64-raylib`,
+# Linux: build raylib from source or use CMake (./build_3d.sh downloads it automatically).
+D3_SRCS := $(PIXEL_CORE) members/06-3d-edition/threat_hints.cpp members/06-3d-edition/scene3d.cpp members/06-3d-edition/world3d.cpp members/06-3d-edition/procgen3d.cpp \
+    members/06-3d-edition/audio3d.cpp members/06-3d-edition/avatar3d.cpp members/06-3d-edition/caro3d_main.cpp
+RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null)
+RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null)
+ifeq ($(RAYLIB_LIBS),)
+  RAYLIB_LIBS := -lraylib
+endif
+ifeq ($(PLATFORM),Darwin)
+  RAYLIB_LIBS += -framework IOKit -framework Cocoa -framework OpenGL
+else ifeq ($(PLATFORM),windows)
+  RAYLIB_LIBS += -lopengl32 -lgdi32 -lwinmm
+else
+  RAYLIB_LIBS += -lGL -lm -lpthread -ldl
+endif
+
+.PHONY: 3d run-3d test-hints
+3d: caro_3d
+
+caro_3d: $(D3_SRCS)
+	$(CXX) $(CXXFLAGS) -Wno-missing-field-initializers -Imembers/06-3d-edition $(RAYLIB_CFLAGS) $^ -o $@ $(RAYLIB_LIBS)
+
+run-3d: caro_3d
+	./caro_3d
+
+threat_hint_tests: qa/test_threat_hints.cpp members/06-3d-edition/threat_hints.cpp members/01-core-save-load/game_state.cpp members/02-game-rules/win_checker.cpp members/02-game-rules/game_rules.cpp
+	$(CXX) $(CXXFLAGS) -Imembers/06-3d-edition $^ -o $@
+
+test-hints: threat_hint_tests
+	./threat_hint_tests
