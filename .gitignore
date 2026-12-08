@@ -50,3 +50,14 @@ pixel_settings.dat.tmp-*
 
 # macOS
 *.dSYM/
+
+# 3D Edition
+build_3d/
+caro_3d
+threat_hint_tests
+caro3d_settings.dat
+
+# Local copies / archives
+/DoAnCaro/
+*.tgz
+*.zip

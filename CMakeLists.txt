@@ -156,3 +156,72 @@ endif()
 add_executable(pixel_tests qa/test_pixel.cpp ${CARO_PIXEL_CORE})
 target_include_directories(pixel_tests PRIVATE ${CARO_INCLUDE_DIRS})
 add_test(NAME pixel_tests COMMAND pixel_tests)
+
+# ---------------------------------------------------------------------------
+# Caro 3D Edition (members/06-3d-edition): real 3D graphics with raylib (OpenGL 3.3).
+# Off by default so the Console and Pixel builds never need a download.
+# Turn on with:  cmake -S . -B build_3d -DCARO_BUILD_3D=ON   (or run build_3d.sh / build_3d.cmd)
+# Uses an installed raylib >= 5.5 if CMake finds one (brew install raylib, vcpkg, ...),
+# otherwise downloads raylib 5.5 source once (needs internet on the first configure; uses git if
+# installed, else the release archive). Offline: -DFETCHCONTENT_SOURCE_DIR_RAYLIB=<raylib-5.5 folder>.
+set(CARO_3D_LOGIC
+    members/06-3d-edition/threat_hints.cpp)
+add_executable(threat_hint_tests qa/test_threat_hints.cpp ${CARO_3D_LOGIC}
+    members/01-core-save-load/game_state.cpp
+    members/02-game-rules/win_checker.cpp
+    members/02-game-rules/game_rules.cpp)
+target_include_directories(threat_hint_tests PRIVATE ${CARO_INCLUDE_DIRS} members/06-3d-edition)
+add_test(NAME threat_hint_tests COMMAND threat_hint_tests)
+
+option(CARO_BUILD_3D "Build the raylib 3D Edition (caro_3d)" OFF)
+if(CARO_BUILD_3D)
+    find_package(raylib 5.5 QUIET CONFIG)
+    if(NOT raylib_FOUND)
+        include(FetchContent)
+        set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+        set(CUSTOMIZE_BUILD OFF CACHE BOOL "" FORCE)
+        find_package(Git QUIET)
+        if(GIT_FOUND)
+            FetchContent_Declare(raylib
+                GIT_REPOSITORY https://github.com/raysan5/raylib.git
+                GIT_TAG 5.5
+                GIT_SHALLOW TRUE)
+        else()
+            FetchContent_Declare(raylib
+                URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
+                DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        endif()
+        FetchContent_MakeAvailable(raylib)
+        # raylib's own sources are third-party: do not apply our warning flags to them.
+        if(TARGET raylib)
+            set_target_properties(raylib PROPERTIES COMPILE_OPTIONS "")
+        endif()
+    endif()
+    add_executable(caro_3d WIN32
+        ${CARO_PIXEL_CORE}
+        ${CARO_3D_LOGIC}
+        members/06-3d-edition/scene3d.cpp
+        members/06-3d-edition/world3d.cpp
+        members/06-3d-edition/procgen3d.cpp
+        members/06-3d-edition/audio3d.cpp
+        members/06-3d-edition/avatar3d.cpp
+        members/06-3d-edition/caro3d_main.cpp)
+    target_include_directories(caro_3d PRIVATE ${CARO_INCLUDE_DIRS} members/06-3d-edition)
+    target_link_libraries(caro_3d PRIVATE raylib)
+    if(NOT MSVC)
+        # raymath.h triggers this harmless warning under -Wextra.
+        target_compile_options(caro_3d PRIVATE -Wno-missing-field-initializers)
+    endif()
+    if(MSVC)
+        # WIN32 subsystem but keep a normal main() entry point.
+        target_link_options(caro_3d PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+    if(APPLE)
+        target_link_libraries(caro_3d PRIVATE "-framework IOKit" "-framework Cocoa" "-framework OpenGL")
+    endif()
+    # Copy fonts next to the executable so it also runs when started from the build folder.
+    add_custom_command(TARGET caro_3d POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/3d $<TARGET_FILE_DIR:caro_3d>/assets/3d)
+endif()
