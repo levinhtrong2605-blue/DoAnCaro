@@ -1,6 +1,7 @@
 #include "console.hpp"
 
 #include <chrono>
+#include <algorithm>
 #include <iostream>
 #include <thread>
 
@@ -14,65 +15,47 @@
 #include <conio.h>
 #include <windows.h>
 #else
-#include <sys/ioctl.h>
 #include <sys/select.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
 
 namespace caro::console {
 
-namespace {
-int g_offsetX = 0;
-int g_offsetY = 0;
-} // namespace
-
-bool GetWindowSize(int& cols, int& rows) {
+WindowSize GetWindowSize() {
 #ifdef _WIN32
-    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
-    CONSOLE_SCREEN_BUFFER_INFO csbi{};
-    if (hOut == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(hOut, &csbi)) {
-        return false;
+    CONSOLE_SCREEN_BUFFER_INFO info{};
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+        return {info.srWindow.Right - info.srWindow.Left + 1,
+                info.srWindow.Bottom - info.srWindow.Top + 1};
     }
-    cols = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-    rows = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-    return cols > 0 && rows > 0;
 #else
     winsize ws{};
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) {
-        return false;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col && ws.ws_row) {
+        return {static_cast<int>(ws.ws_col), static_cast<int>(ws.ws_row)};
     }
-    cols = ws.ws_col;
-    rows = ws.ws_row;
-    return true;
 #endif
-}
-
-bool UpdateLayoutOffset() {
-    int cols = LAYOUT_WIDTH;
-    int rows = LAYOUT_HEIGHT;
-    if (!GetWindowSize(cols, rows)) {
-        cols = LAYOUT_WIDTH;
-        rows = LAYOUT_HEIGHT;
-    }
-    const int newX = cols > LAYOUT_WIDTH ? (cols - LAYOUT_WIDTH) / 2 : 0;
-    const int newY = rows > LAYOUT_HEIGHT ? (rows - LAYOUT_HEIGHT) / 2 : 0;
-    const bool changed = (newX != g_offsetX) || (newY != g_offsetY);
-    g_offsetX = newX;
-    g_offsetY = newY;
-    return changed;
+    return {112, 34};
 }
 
 void GotoXY(int x, int y) {
+    std::cout << std::flush;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
-    x += g_offsetX;
-    y += g_offsetY;
 #ifdef _WIN32
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut != INVALID_HANDLE_VALUE) {
-        COORD pos{static_cast<SHORT>(x), static_cast<SHORT>(y)};
-        SetConsoleCursorPosition(hOut, pos);
+        CONSOLE_SCREEN_BUFFER_INFO info{};
+        if (GetConsoleScreenBufferInfo(hOut, &info)) {
+            const int width = info.srWindow.Right - info.srWindow.Left + 1;
+            const int height = info.srWindow.Bottom - info.srWindow.Top + 1;
+            if (x >= width) x = width - 1;
+            if (y >= height) y = height - 1;
+            COORD pos{static_cast<SHORT>(info.srWindow.Left + x),
+                      static_cast<SHORT>(info.srWindow.Top + y)};
+            SetConsoleCursorPosition(hOut, pos);
+        }
     }
 #else
     std::cout << "\033[" << (y + 1) << ";" << (x + 1) << "H" << std::flush;
@@ -80,8 +63,16 @@ void GotoXY(int x, int y) {
 }
 
 void SetColor(int fg, int bg) {
+    std::cout << std::flush;
     fg &= 0x0F;
     bg &= 0x0F;
+    // Map the original dark canvas to a readable light palette.
+    // Explicit colored highlights (cursor and winning cells) are preserved.
+    if (bg == static_cast<int>(Color::Black)) {
+        constexpr int lightForeground[16] = {0,1,2,3,4,5,6,0,8,1,2,3,4,5,6,0};
+        fg = lightForeground[fg];
+        bg = static_cast<int>(Color::BrightWhite);
+    }
 #ifdef _WIN32
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut != INVALID_HANDLE_VALUE) {
@@ -106,16 +97,12 @@ void SetColor(Color fg, Color bg) {
 }
 
 void ResetColor() {
-#ifdef _WIN32
-    SetColor(Color::White, Color::Black);
-#else
-    std::cout << "\033[0m" << std::flush;
-#endif
+    SetColor(Color::Black, Color::BrightWhite);
 }
 
 void ClearScreen() {
-    // Mỗi lần vẽ lại toàn màn hình thì cập nhật độ lệch căn giữa theo kích thước cửa sổ mới nhất
-    UpdateLayoutOffset();
+    std::cout << std::flush;
+    ResetColor();
 #ifdef _WIN32
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut == INVALID_HANDLE_VALUE) {
@@ -125,14 +112,16 @@ void ClearScreen() {
     if (!GetConsoleScreenBufferInfo(hOut, &csbi)) {
         return;
     }
-    const DWORD cellCount = static_cast<DWORD>(csbi.dwSize.X) * static_cast<DWORD>(csbi.dwSize.Y);
+    const DWORD width = static_cast<DWORD>(csbi.srWindow.Right - csbi.srWindow.Left + 1);
     DWORD written = 0;
-    const COORD home{0, 0};
-    FillConsoleOutputCharacterA(hOut, ' ', cellCount, home, &written);
-    FillConsoleOutputAttribute(hOut, csbi.wAttributes, cellCount, home, &written);
-    SetConsoleCursorPosition(hOut, home);
+    for (int y = csbi.srWindow.Top; y <= csbi.srWindow.Bottom; ++y) {
+        const COORD row{csbi.srWindow.Left, static_cast<SHORT>(y)};
+        FillConsoleOutputCharacterA(hOut, ' ', width, row, &written);
+        FillConsoleOutputAttribute(hOut, csbi.wAttributes, width, row, &written);
+    }
+    SetConsoleCursorPosition(hOut, {csbi.srWindow.Left, csbi.srWindow.Top});
 #else
-    std::cout << "\033[0m\033[2J\033[H" << std::flush;
+    std::cout << "\033[2J\033[H" << std::flush;
 #endif
 }
 
@@ -167,34 +156,43 @@ void ShowCursor() {
 }
 
 void FixConsoleWindow(int widthCols, int heightRows) {
+    // Retain API compatibility, but never force terminal dimensions or disable resize.
+    (void)widthCols;
+    (void)heightRows;
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-
-    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
-    if (hOut != INVALID_HANDLE_VALUE) {
-        SMALL_RECT minRect{0, 0, 1, 1};
-        SetConsoleWindowInfo(hOut, TRUE, &minRect);
-
-        COORD bufferSize{static_cast<SHORT>(widthCols), static_cast<SHORT>(heightRows)};
-        SetConsoleScreenBufferSize(hOut, bufferSize);
-
-        SMALL_RECT winRect{0, 0, static_cast<SHORT>(widthCols - 1), static_cast<SHORT>(heightRows - 1)};
-        SetConsoleWindowInfo(hOut, TRUE, &winRect);
-    }
-
-    HWND consoleWnd = GetConsoleWindow();
-    if (consoleWnd != nullptr) {
-        LONG style = GetWindowLong(consoleWnd, GWL_STYLE);
-        style &= ~(WS_MAXIMIZEBOX | WS_SIZEBOX);
-        SetWindowLong(consoleWnd, GWL_STYLE, style);
-    }
-#else
-    if (isatty(STDOUT_FILENO)) {
-        std::cout << "\033[8;" << heightRows << ";" << widthCols << "t" << std::flush;
-    }
 #endif
 }
+
+void WriteAt(int x, int y, const std::string& text, Color fg, Color bg) {
+    const auto size = GetWindowSize();
+    // Reserve last column to avoid autowrap; never clamp an out-of-bounds draw.
+    if (x < 0 || y < 0 || x >= size.cols - 1 || y >= size.rows) return;
+    const auto limit = static_cast<std::size_t>(size.cols - 1 - x);
+    std::string safe;
+    for (std::size_t i = 0; i < text.size() && safe.size() < limit;) {
+        const auto ch = static_cast<unsigned char>(text[i]);
+        // UTF-8: keep complete sequences; byte length is a conservative width bound.
+        const std::size_t n = ch < 128 ? 1 : (ch >= 0xC2 && ch <= 0xDF ? 2 :
+            (ch >= 0xE0 && ch <= 0xEF ? 3 : (ch >= 0xF0 && ch <= 0xF4 ? 4 : 0)));
+        if (!n || i + n > text.size()) { safe += '?'; ++i; continue; }
+        bool valid = true;
+        for (std::size_t j = 1; j < n; ++j)
+            if ((static_cast<unsigned char>(text[i+j]) & 0xC0) != 0x80) valid = false;
+        if (!valid) { safe += '?'; ++i; continue; }
+        if (safe.size() + n > limit) break;
+        if (ch < 32 || ch == 127) safe += ' ';
+        else safe.append(text, i, n);
+        i += n;
+    }
+    GotoXY(x, y);
+    SetColor(fg, bg);
+    std::cout << safe << std::flush;
+    ResetColor();
+}
+
+bool SameSize(WindowSize a, WindowSize b) { return a.cols == b.cols && a.rows == b.rows; }
 
 #ifndef _WIN32
 namespace {
@@ -305,7 +303,7 @@ int PollKey() {
     return KEY_NONE;
 #else
     if (!isatty(STDIN_FILENO)) {
-        return KEY_NONE;
+        return waitInputReady(0) ? ReadKey() : KEY_NONE;
     }
     termios oldt{};
     if (tcgetattr(STDIN_FILENO, &oldt) != 0) {
@@ -322,51 +320,6 @@ int PollKey() {
         unsigned char ch = 0;
         if (read(STDIN_FILENO, &ch, 1) == 1) {
             result = decodeByteOrEscape(ch);
-        }
-    }
-
-    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-    return result;
-#endif
-}
-
-int ReadKeyWithResize(const std::function<void()>& onResize) {
-    constexpr int POLL_MS = 50;
-#ifdef _WIN32
-    while (true) {
-        if (_kbhit()) {
-            return ReadKey();
-        }
-        if (UpdateLayoutOffset() && onResize) {
-            onResize();
-        }
-        ::Sleep(POLL_MS);
-    }
-#else
-    if (!isatty(STDIN_FILENO)) {
-        return ReadKey();
-    }
-    termios oldt{};
-    if (tcgetattr(STDIN_FILENO, &oldt) != 0) {
-        return ReadKey();
-    }
-    termios newt = oldt;
-    newt.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
-    newt.c_cc[VMIN] = 1;
-    newt.c_cc[VTIME] = 0;
-    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-
-    int result = KEY_EOF;
-    while (true) {
-        if (waitInputReady(POLL_MS)) {
-            unsigned char ch = 0;
-            if (read(STDIN_FILENO, &ch, 1) == 1) {
-                result = decodeByteOrEscape(ch);
-            }
-            break;
-        }
-        if (UpdateLayoutOffset() && onResize) {
-            onResize();
         }
     }
 
@@ -453,6 +406,115 @@ std::string ReadLine(const std::string& prompt) {
 #endif
 
     HideCursor();
+    return line;
+}
+
+std::string ReadLineResponsive(int row, const std::function<void(WindowSize)>& render) {
+    // Retain the edited text when the viewport changes; the line is drawn
+    // explicitly rather than relying on terminal echo at stale coordinates.
+    std::string line;
+    constexpr std::size_t maxBytes = 256;
+    WindowSize previous{0,0};
+    bool dirty = true;
+    bool finished = false;
+    auto eraseLast = [&] {
+        if (line.empty()) return;
+        std::size_t pos = line.size() - 1;
+        while (pos > 0 && (static_cast<unsigned char>(line[pos]) & 0xC0) == 0x80) --pos;
+        line.resize(pos);
+        dirty = true;
+    };
+    auto append = [&](const std::string& bytes) {
+        if (line.size() + bytes.size() <= maxBytes) { line += bytes; dirty = true; }
+    };
+#ifdef _WIN32
+    const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (input == INVALID_HANDLE_VALUE || !GetConsoleMode(input, &mode)) {
+        ClearScreen(); render(GetWindowSize()); GotoXY(1,row); return ReadLine("> ");
+    }
+    // Read Unicode keyboard events instead of using _getch's ambiguous byte
+    // prefixes. Native console mode is not changed, so it needs no restoration.
+    wchar_t highSurrogate = 0;
+#else
+    // Keep noncanonical input active for the entire edit session. Switching
+    // back to cooked mode between polls would let the terminal consume an
+    // erase character before our own text buffer sees it.
+    struct LineTerminalMode {
+        termios original{};
+        bool active = false;
+        LineTerminalMode() {
+            if (!isatty(STDIN_FILENO) || tcgetattr(STDIN_FILENO,&original)!=0) return;
+            termios raw=original;
+            raw.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
+            raw.c_cc[VMIN]=0;raw.c_cc[VTIME]=0;
+            active=tcsetattr(STDIN_FILENO,TCSANOW,&raw)==0;
+        }
+        ~LineTerminalMode() { if(active) tcsetattr(STDIN_FILENO,TCSANOW,&original); }
+    } terminalMode;
+#endif
+    HideCursor();
+    while (!finished) {
+        const auto size = GetWindowSize();
+        const bool resized = !SameSize(size, previous);
+        if (resized) {
+            ClearScreen();
+            if (size.cols >= 12 && size.rows > row) render(size);
+            else WriteAt(0,0,"Phong to cua so de nhap.",Color::Red);
+            previous = size;
+        }
+        if ((dirty || resized) && size.cols >= 12 && size.rows > row) {
+            const auto available = static_cast<std::size_t>(size.cols - 5);
+            std::size_t first = line.size() > available ? line.size() - available : 0;
+            while (first < line.size() && (static_cast<unsigned char>(line[first]) & 0xC0) == 0x80) ++first;
+            WriteAt(1,row,std::string(static_cast<std::size_t>(size.cols-2),' '));
+            WriteAt(1,row,"> " + line.substr(first) + "_");
+        }
+        dirty = false;
+#ifdef _WIN32
+        INPUT_RECORD event{};
+        DWORD count = 0;
+        if (!PeekConsoleInputW(input,&event,1,&count)) break;
+        if (!count) { SleepMs(25); continue; }
+        if (!ReadConsoleInputW(input,&event,1,&count)) break;
+        if (!count || event.EventType != KEY_EVENT || !event.Event.KeyEvent.bKeyDown) continue;
+        const auto& key = event.Event.KeyEvent;
+        if (key.wVirtualKeyCode == VK_RETURN) { finished = true; continue; }
+        if (key.wVirtualKeyCode == VK_ESCAPE) { line.clear(); finished = true; continue; }
+        if (key.wVirtualKeyCode == VK_BACK) {
+            highSurrogate = 0;
+            for (unsigned i=0; i<key.wRepeatCount; ++i) eraseLast();
+            continue;
+        }
+        const wchar_t ch = key.uChar.UnicodeChar;
+        if (ch < 32 || ch == 127) continue;
+        if (ch >= 0xD800 && ch <= 0xDBFF) { highSurrogate = ch; continue; }
+        wchar_t chars[2] = {ch,0};
+        int length = 1;
+        if (ch >= 0xDC00 && ch <= 0xDFFF) {
+            if (!highSurrogate) continue;
+            chars[0]=highSurrogate; chars[1]=ch; length=2;
+        }
+        highSurrogate=0;
+        char bytes[4]{};
+        const int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,chars,length,bytes,4,nullptr,nullptr);
+        if(n>0) for(unsigned i=0;i<key.wRepeatCount;++i) append(std::string(bytes,static_cast<std::size_t>(n)));
+#else
+        int key = KEY_NONE;
+        if (terminalMode.active) {
+            if (waitInputReady(0)) {
+                unsigned char ch=0;
+                if(read(STDIN_FILENO,&ch,1)==1) key=decodeByteOrEscape(ch);
+                else key=KEY_EOF;
+            }
+        } else key=PollKey();
+        if (key == KEY_NONE) { SleepMs(25); continue; }
+        if (key == KEY_ENTER || key == KEY_EOF || key == 4) finished = true;
+        else if (key == KEY_ESC) { line.clear(); finished = true; }
+        else if (key == KEY_BACKSPACE) eraseLast();
+        else if (key >= 32 && key <= 255 && key != 127) append(std::string(1,static_cast<char>(key)));
+#endif
+    }
     return line;
 }
 

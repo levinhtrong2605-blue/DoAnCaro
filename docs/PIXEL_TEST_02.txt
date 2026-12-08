@@ -1,0 +1,10 @@
+Caro 3.0 checkpoint 02 - 08/12/2026
+Source checkpoint 01 SHA256: 63c8c139093bc5f1ecfcac492a350ad30cf518845b74e51dc9b55185cdf92cfa
+Linux Release C++17, CMake/Ninja. CTest 6/6 passed. Pixel 17,729 checks passed.
+Actual X11 Xvfb, XTEST:
+- smoke_pixel_x11.py: PASS (mouse, duplicate rejection, save/overwrite, resize, undo, history/replay, pause/autosave, load, resign, swap, draw, exit).
+- smoke_pixel_extended.py: PASS (3 theme screenshots, keyboard setup, AI levels 1/2/3 human O, correct turn and 3 moves; pause save X 9090 ms of 10000; AI O to local timed save/reload, AI 0 1).
+- smoke_pixel_timeout.py: PASS (v4 timed load, skip, keyboard move, WM close cancel/confirm autosave and exit).
+- Earlier extended attempt failed load due to inherited AI humanSide O in local mode; fixed in Session::start and added unit + GUI regression. Split prolonged clock wait into separate test with valid fixture to avoid tool timeout. No test is claimed PASS before successful rerun.
+- No Windows compiler, no native Windows execution. GDI branch, full Vietnamese accents, fullscreen, build_pixel.cmd not verified. Linux X11 core fonts intentionally render Vietnamese without accents. Input names/file names ASCII only.
+- No new external asset or font bundled; no repository write.

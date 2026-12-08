@@ -1,0 +1,34 @@
+Caro 2.0.0 final QA - 08/12/2026
+Source: checkpoint 07; code unchanged, documentation updated.
+Compiler: GCC 14.2, C++17, Linux. Windows NOT tested.
+Release CTest:
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 310 passed, 0 failed
+4: AI: 2389 passed, 0 failed; 575 self-play moves; max observed search (25 ms budget): 31.18 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+
+ASan/UBSan CTest (leak detection):
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 310 passed, 0 failed
+4: AI: 2365 passed, 0 failed; 569 self-play moves; max observed search (25 ms budget): 27.569 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+
+POSIX PTY smoke:
+PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+PASS: local undo, history/replay modal resize, V4 save/load, color swap, BO3 clinch and new series.
+PASS: PvE undo removes human move plus AI response; cannot remove AI opening.
+PASS: name and filename input survive resize, backspace, tiny-window recovery, and guarded result controls.
+PASS: real countdown, pause, skip, move, cancel resign/draw, autosave, reload, resign, score idempotence.
+PASS: real per-turn timeout loss, next round clock reset, agreed draw, final autosave.
+
+Both original test files byte-identical to checkpoint 01.
+Initial combined smoke command timed out after terminal and AI passed; remaining scenarios passed separately.
+GitHub HEAD read-only lookup failed DNS; no repository changes.

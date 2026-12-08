@@ -24,7 +24,10 @@ std::string sanitizePlayerName(const std::string& rawName, const std::string& fa
     cleaned = cleaned.substr(first, last - first + 1);
 
     if (cleaned.size() > MAX_PLAYER_NAME_LENGTH) {
-        cleaned.resize(MAX_PLAYER_NAME_LENGTH);
+        // Preserve complete UTF-8 sequences at the existing byte limit.
+        std::size_t end = MAX_PLAYER_NAME_LENGTH;
+        while (end > 0 && (static_cast<unsigned char>(cleaned[end]) & 0xC0) == 0x80) --end;
+        cleaned.resize(end);
         const auto trimEnd = cleaned.find_last_not_of(' ');
         if (trimEnd == std::string::npos) {
             return fallback.empty() ? "Player" : fallback.substr(0, MAX_PLAYER_NAME_LENGTH);
@@ -51,6 +54,11 @@ void initGame(GameState& state, int rows, int cols) {
     state.moveCount = 0;
     state.status = GameStatus::Playing;
     state.lastMove = {-1, -1};
+    state.endReason = EndReason::None;
+    state.skippedX = state.skippedO = 0;
+    state.history.clear();
+    state.historyBaseLast = {-1,-1};
+    resetClock(state);
 
     state.player1Name = sanitizePlayerName(state.player1Name, "Player 1");
     state.player2Name = sanitizePlayerName(state.player2Name, "Player 2");
@@ -68,9 +76,56 @@ void resetGame(GameState& state) {
     state.moveCount = 0;
     state.status = GameStatus::Playing;
     state.lastMove = {-1, -1};
+    state.endReason = EndReason::None;
+    state.skippedX = state.skippedO = 0;
+    state.history.clear();
+    state.historyBaseLast = {-1,-1};
+    resetClock(state);
 
     state.player1Name = sanitizePlayerName(state.player1Name, "Player 1");
     state.player2Name = sanitizePlayerName(state.player2Name, "Player 2");
+}
+
+void resetClock(GameState& state) {
+    auto& c = state.clock;
+    c.xMs = c.oMs = c.mode == TimerMode::PerPlayer || c.mode == TimerMode::PerTurn ? c.limitMs : 0;
+    c.sharedMs = c.mode == TimerMode::WholeMatch ? c.limitMs : 0;
+}
+
+bool isValidClock(const GameState& state) {
+    const auto& c = state.clock;
+    if (c.limitMs < 0 || c.limitMs > 1800000 || c.xMs < 0 || c.oMs < 0 || c.sharedMs < 0 ||
+        c.xMs > c.limitMs || c.oMs > c.limitMs || c.sharedMs > c.limitMs) return false;
+    if (c.mode == TimerMode::None)
+        return c.limitMs == 0 && !c.skipOnTimeout;
+    if (c.limitMs < 1000 || (c.skipOnTimeout && c.mode != TimerMode::PerTurn)) return false;
+    if (c.mode == TimerMode::WholeMatch) {
+        if (c.xMs || c.oMs) return false;
+        if (state.status == GameStatus::Playing && c.sharedMs == 0) return false;
+    } else if (c.mode == TimerMode::PerPlayer || c.mode == TimerMode::PerTurn) {
+        if (c.sharedMs) return false;
+        if (state.status == GameStatus::Playing && (c.xMs == 0 || c.oMs == 0)) return false;
+    } else return false;
+    // Only a real timeout may leave an exhausted clock in a terminal state.
+    if(c.mode==TimerMode::WholeMatch && c.sharedMs==0 && state.endReason!=EndReason::Timeout) return false;
+    if(c.mode==TimerMode::PerPlayer || c.mode==TimerMode::PerTurn) {
+        const auto active=state.currentTurn==Player::PlayerX?c.xMs:c.oMs;
+        const auto inactive=state.currentTurn==Player::PlayerX?c.oMs:c.xMs;
+        if(inactive==0 || (active==0 && state.endReason!=EndReason::Timeout)) return false;
+        if(c.mode==TimerMode::PerTurn && inactive!=c.limitMs) return false;
+    }
+    return true;
+}
+
+std::string endReasonToString(EndReason reason) {
+    switch(reason) {
+        case EndReason::FiveInRow: return "5 quan lien tiep";
+        case EndReason::BoardFull: return "Ban co day";
+        case EndReason::Timeout: return "Het gio";
+        case EndReason::Resignation: return "Dau hang";
+        case EndReason::AgreedDraw: return "Dong y hoa";
+        default: return "";
+    }
 }
 
 void resetScores(GameState& state) {
@@ -135,7 +190,15 @@ bool isValidGameState(const GameState& state) {
     }
 
     // 3. Kiểm tra tính cân bằng nước đi giữa X và O (X luôn đi trước)
-    if (countX != countO && countX != countO + 1) {
+    if (state.aiDifficulty < AiDifficulty::None || state.aiDifficulty > AiDifficulty::Hard ||
+        (state.humanSide != Player::PlayerX && state.humanSide != Player::PlayerO) ||
+        (state.aiDifficulty == AiDifficulty::None && state.humanSide != Player::PlayerX)) return false;
+    if (!isValidClock(state) || state.skippedX < 0 || state.skippedO < 0 ||
+        state.skippedX > 1000000000 || state.skippedO > 1000000000 ||
+        ((state.skippedX || state.skippedO) && !state.clock.skipOnTimeout)) return false;
+    const auto turnsX = static_cast<std::int64_t>(countX) + state.skippedX;
+    const auto turnsO = static_cast<std::int64_t>(countO) + state.skippedO;
+    if (turnsX != turnsO && turnsX != turnsO + 1) {
         return false;
     }
 
@@ -146,10 +209,10 @@ bool isValidGameState(const GameState& state) {
 
     // 5. Nếu ván đang chơi, kiểm tra lượt hiện tại khớp số quân
     if (state.status == GameStatus::Playing) {
-        if (countX == countO && state.currentTurn != Player::PlayerX) {
+        if (turnsX == turnsO && state.currentTurn != Player::PlayerX) {
             return false;
         }
-        if (countX == countO + 1 && state.currentTurn != Player::PlayerO) {
+        if (turnsX == turnsO + 1 && state.currentTurn != Player::PlayerO) {
             return false;
         }
     }
@@ -159,6 +222,12 @@ bool isValidGameState(const GameState& state) {
         return false;
     }
 
+    if (state.seriesLimit != 0 && state.seriesLimit != 3 && state.seriesLimit != 5 && state.seriesLimit != 7) return false;
+    const auto rounds=static_cast<std::int64_t>(state.scorePlayer1)+state.scorePlayer2+state.scoreDraw;
+    if (state.seriesLimit && (rounds > state.seriesLimit ||
+        (state.status==GameStatus::Playing && (rounds>=state.seriesLimit ||
+        static_cast<std::int64_t>(state.scorePlayer1)-state.scorePlayer2>state.seriesLimit-rounds ||
+        static_cast<std::int64_t>(state.scorePlayer2)-state.scorePlayer1>state.seriesLimit-rounds)))) return false;
     // 7. Tọa độ nước đi gần nhất nếu có
     if (state.lastMove.row != -1 || state.lastMove.col != -1) {
         if (!isValidPosition(state, state.lastMove.row, state.lastMove.col)) {

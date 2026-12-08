@@ -18,6 +18,15 @@ enum class MenuAction {
 MenuAction ShowMainMenu(int& selectedIndex, const std::string& notice = "");
 
 // Hộp thoại nhập tên hai người chơi cho ván mới (nhấn Enter để lấy tên mặc định Player 1 / Player 2).
+// New games support 7/9/11/13; return 0 on cancel.
+int PromptBoardSize(int currentSize = 13);
+
+bool PromptGameMode(core::AiDifficulty& difficulty, core::Player& humanSide);
+void PromptAiPlayerName(core::AiDifficulty difficulty, core::Player humanSide, std::string& outPlayer1, std::string& outPlayer2);
+
+bool PromptMatchClock(core::MatchClock& clock);
+int PromptSeries();
+
 void PromptPlayerNames(std::string& outPlayer1, std::string& outPlayer2);
 
 // Màn hình Load Game từ Menu: liệt kê listSavedGames() để chọn bằng W/S + Enter hoặc chọn nhập tên tệp thủ công.

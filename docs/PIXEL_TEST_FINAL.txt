@@ -1,0 +1,124 @@
+CARO 3.0 PIXEL EDITION - FINAL QA, 2026-12-08
+Source: Caro_3.0_checkpoint_03.zip
+SHA256 bd1ae7463fcaa64b7f7783e0b5f7cff0fe428427a936ac472f0698e0dcbe4f5d
+Linux GNU 14.2.0 Release, CMake/Ninja. Clang Debug ASan+UBSan.
+No Windows compiler/runtime; no actual Windows pass claimed.
+
+--- caro4-ctest.log ---
+Internal ctest changing into directory: /tmp/caro4-build
+Test project /tmp/caro4-build
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.00 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.00 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.01 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    2.65 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.02 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   2.70 sec
+
+--- san_ctest.log ---
+Internal ctest changing into directory: /tmp/caro4-san
+Test project /tmp/caro4-san
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.02 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.01 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.02 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    5.18 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.07 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   5.33 sec
+
+--- gui_extended.log ---
+PASS: actual GUI AI level 1, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 2, human O, 3 moves, correct next turn
+PASS: actual GUI AI level 3, human O, 3 moves, correct next turn
+PASS: pause freezes timer; saved X clock 9093 ms
+PASS: AI O -> local mode -> timed save -> reload -> autosave, with valid AI 0 1
+
+--- gui_fullscreen.log ---
+PASS: actual Openbox fullscreen (1600, 1000), restore (1200, 760), maximize/unmaximize, mouse coordinates correct after all transitions; saved three expected stones.
+
+--- gui_recovery.log ---
+PASS: v1-v4 actual GUI load, save as v4
+PASS: cancel, invalid save and valid replacement with independent recovery
+PASS: focus loss opens pause and keeps timer stopped; saved clock [3, 0, 30000, 30000, 29311, 0]
+PASS: settings persisted across actual restart, applied to new match
+
+--- gui_series.log ---
+PASS: actual GUI five-in-row twice, BO3 2-0 clinch, new series score reset
+
+--- gui_timeout.log ---
+PASS: actual X11 GUI v4 timed load, skip, O keyboard move, cancel close, confirm autosave and exit
+
+--- gui_x11.log ---
+PASS: actual X11 window; mouse, duplicate rejection, save/overwrite, resize, undo, history/replay screens, pause/autosave, load, resign, swap, draw, menu/exit
+
+--- clock_loss.log ---
+PASS: real per-turn timeout loss, next round clock reset, agreed draw, final autosave.
+
+--- clock_skip.log ---
+PASS: real countdown, pause, skip, move, cancel resign/draw, autosave, reload, resign, score idempotence.
+
+--- console_ai.log ---
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+
+--- console_history.log ---
+PASS: local undo, history/replay modal resize, V4 save/load, color swap, BO3 clinch and new series.
+PASS: PvE undo removes human move plus AI response; cannot remove AI opening.
+
+--- console_input_resize.log ---
+PASS: name and filename input survive resize, backspace, tiny-window recovery, and guarded result controls.
+
+--- console_terminal.log ---
+PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+
+--- san_gui_fullscreen.log ---
+PASS: actual Openbox fullscreen (1600, 1000), restore (1200, 760), maximize/unmaximize, mouse coordinates correct after all transitions; saved three expected stones.
+
+--- san_gui_recovery.log ---
+PASS: v1-v4 actual GUI load, save as v4
+PASS: cancel, invalid save and valid replacement with independent recovery
+PASS: focus loss opens pause and keeps timer stopped; saved clock [3, 0, 30000, 30000, 29360, 0]
+PASS: settings persisted across actual restart, applied to new match
+
+Pixel suite: 17752 checks passed (standalone Release execution).
+No compiler warnings found in the observed Release and sanitizer build logs.
+All three supplied asset ZIPs passed unzip integrity check. No third-party art/fonts included.
+Openbox fullscreen smoke initially failed because the host's default Openbox configuration automatically maximized every window; rerun with the standard system configuration passed, including sanitized executable. No app bug was established by that first harness run.
+
+--- Fresh extraction of release ZIP: Release CTest ---
+Internal ctest changing into directory: /tmp/caro4-fresh-build
+Test project /tmp/caro4-fresh-build
+    Start 1: tests
+1/6 Test #1: tests ............................   Passed    0.00 sec
+    Start 2: layout_tests
+2/6 Test #2: layout_tests .....................   Passed    0.00 sec
+    Start 3: clock_tests
+3/6 Test #3: clock_tests ......................   Passed    0.01 sec
+    Start 4: ai_tests
+4/6 Test #4: ai_tests .........................   Passed    2.91 sec
+    Start 5: history_tests
+5/6 Test #5: history_tests ....................   Passed    0.02 sec
+    Start 6: pixel_tests
+6/6 Test #6: pixel_tests ......................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   2.95 sec

@@ -36,6 +36,19 @@ enum class GameStatus : int8_t {
     Draw = 3
 };
 
+// The clock stores durations only; wall-clock timestamps never enter a save file.
+enum class AiDifficulty { None, Easy, Medium, Hard };
+enum class TimerMode { None, WholeMatch, PerPlayer, PerTurn };
+enum class EndReason { None, FiveInRow, BoardFull, Timeout, Resignation, AgreedDraw };
+struct MatchClock {
+    TimerMode mode{TimerMode::None};
+    bool skipOnTimeout{false};
+    std::int64_t limitMs{0};
+    std::int64_t xMs{0};
+    std::int64_t oMs{0};
+    std::int64_t sharedMs{0};
+};
+
 struct Position {
     int row{-1};
     int col{-1};
@@ -48,6 +61,14 @@ struct Position {
     }
 };
 
+// A turn event stores the clock immediately before a move or timeout skip.
+// Negative coordinates denote a skipped turn (not a placed stone).
+struct TurnEvent {
+    Position position;
+    Player player{Player::PlayerX};
+    std::int64_t xMs{0}, oMs{0}, sharedMs{0};
+};
+
 struct GameState {
     int rows{DEFAULT_BOARD_SIZE};
     int cols{DEFAULT_BOARD_SIZE};
@@ -57,6 +78,21 @@ struct GameState {
     int moveCount{0};
     GameStatus status{GameStatus::Playing};
     Position lastMove{-1, -1};
+
+    AiDifficulty aiDifficulty{AiDifficulty::None};
+    Player humanSide{Player::PlayerX};
+    MatchClock clock;
+    EndReason endReason{EndReason::None};
+    bool blockBothEnds{false};
+    bool soundEnabled{true};
+    // A skipped turn is a turn without a stone. Keep parity even after skips.
+    int skippedX{0};
+    int skippedO{0};
+
+    bool historyEnabled{false};
+    Position historyBaseLast{-1,-1};
+    std::vector<TurnEvent> history;
+    int seriesLimit{0}; // 0 = free play; otherwise maximum number of rounds
 
     // Thông tin người chơi & Thống kê phiên thi đấu (đồng bộ với TV04)
     std::string player1Name{"Player 1"};
@@ -71,6 +107,9 @@ struct GameState {
 void initGame(GameState& state, int rows = DEFAULT_BOARD_SIZE, int cols = DEFAULT_BOARD_SIZE);
 void resetGame(GameState& state);
 void resetScores(GameState& state);
+void resetClock(GameState& state);
+bool isValidClock(const GameState& state);
+std::string endReasonToString(EndReason reason);
 
 bool isValidPosition(const GameState& state, int row, int col);
 Cell getCell(const GameState& state, int row, int col);

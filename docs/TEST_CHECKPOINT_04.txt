@@ -1,0 +1,15 @@
+Checkpoint 04 source:
+cedc2a3c7171327769171ab37bc3473c28e9aae4fe66e436417492fc6f7fcb31  /mnt/data/Caro_2.0_checkpoint_03.zip
+Layout cases: 12636, fitting: 6078, assertions passed: 72952
+Clock/save V2 tests: 288 passed, 0 failed
+[TV01 Core & Save/Load] Passed: 73, Failed: 0
+[TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+>>> TAT CA KIEM THU DEU PASS! <<<
+AI: 2385 passed, 0 failed; 574 self-play moves; max observed search (25 ms budget): 27.071 ms
+CMake Release four suites passed; AI 2389 passed, 575 self-play moves, max 25.481 ms (25 ms budget)
+PTY smoke_terminal: PASS
+PASS: real countdown, pause, skip, move, cancel resign/draw, autosave, reload, resign, score idempotence.
+PASS: real per-turn timeout loss, next round clock reset, agreed draw, final autosave (separate run).
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+Windows: not tested
