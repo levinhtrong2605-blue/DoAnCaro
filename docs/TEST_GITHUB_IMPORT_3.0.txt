@@ -1,0 +1,29 @@
+Caro 3.0 import verification / 2026-12-08
+GCC 14.2.0 / Linux / C++17
+Source SHA256: d15adf66f22e0af8880ad378a9030f2a92edf96c57e4a5b20307f586cc02c0ed
+
+Suite: tests; exit=0
+=== KIEM THU MODULE 01 (CORE DATA & SAVE/LOAD) ===
+[TV01 Core & Save/Load] Passed: 73, Failed: 0
+=== KIEM THU MODULE 02 (GAME RULES & WIN CHECKER) ===
+[TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+
+>>> TAT CA KIEM THU DEU PASS! <<<
+
+Suite: layout_tests; exit=0
+Layout cases: 12636, fitting: 6078, assertions passed: 72952
+
+Suite: clock_tests; exit=0
+Clock/save V2 tests: 310 passed, 0 failed
+
+Suite: ai_tests; exit=0
+AI: 2389 passed, 0 failed; 575 self-play moves; max observed search (25 ms budget): 25.074 ms
+
+Suite: history_tests; exit=0
+History/undo/replay/series: 1510 passed, 0 failed
+
+Suite: pixel_tests; exit=0
+17752 pixel layout/session checks passed
+
+Console executable: compiled successfully.
+No CMake, GUI, Windows, macOS or sanitizer execution in this import verification.

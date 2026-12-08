@@ -22,7 +22,7 @@ namespace caro::storage {
 inline constexpr const char* SAVE_DIRECTORY = "saves";
 inline constexpr const char* SAVE_EXTENSION = ".caro";
 inline constexpr const char* FILE_MAGIC = "CARO_SAVE";
-inline constexpr int FILE_VERSION = 1;
+inline constexpr int FILE_VERSION = 4;
 
 // Mã kết quả khi Lưu game
 enum class SaveCode {

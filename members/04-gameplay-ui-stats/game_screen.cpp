@@ -1,149 +1,64 @@
 #include "game_screen.hpp"
-#include "console.hpp"
 #include "console_render.hpp"
 #include "win_checker.hpp"
-#include <iomanip>
-#include <iostream>
-#include <sstream>
+#include "statistics.hpp"
+#include <algorithm>
 #include <string>
 
 namespace caro::ui {
-
 namespace {
-
-constexpr std::size_t HUD_INNER_WIDTH = 50;
-
-std::string padRight(const std::string& text, std::size_t width) {
-    if (text.size() >= width) {
-        return text.substr(0, width);
-    }
-    return text + std::string(width - text.size(), ' ');
+using console::Color;
+// Truncate to a complete UTF-8 sequence before padding. Byte width is conservative.
+std::string clip(const std::string& s, std::size_t n) {
+    if(s.size()<=n) return s;
+    while(n>0 && (static_cast<unsigned char>(s[n])&0xC0)==0x80) --n;
+    return s.substr(0,n);
 }
-
-void drawBoxLine(int x, int y, const std::string& content, console::Color textColor) {
-    console::GotoXY(x, y);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << "|";
-    console::SetColor(textColor, console::Color::Black);
-    std::cout << padRight(" " + content, HUD_INNER_WIDTH);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << "|";
+std::string clockLabel(const core::GameState& s,bool x) {
+    const auto& c=s.clock;
+    if(c.mode==core::TimerMode::None) return "Gio: --:--";
+    const auto ms=c.mode==core::TimerMode::WholeMatch?c.sharedMs:x?c.xMs:c.oMs;
+    const auto seconds=(ms+999)/1000;
+    const auto mins=seconds/60, secs=seconds%60;
+    return std::string(c.mode==core::TimerMode::WholeMatch?"Chung: ":"Gio: ")+
+           (mins<10?"0":"")+std::to_string(mins)+":"+(secs<10?"0":"")+std::to_string(secs);
 }
-
-void splitMessageTwoLines(const std::string& msg, std::string& line1, std::string& line2) {
-    constexpr std::size_t MAX_LINE = HUD_INNER_WIDTH - 2;
-    if (msg.size() <= MAX_LINE) {
-        line1 = msg;
-        line2.clear();
-        return;
-    }
-
-    std::size_t splitPos = msg.rfind(' ', MAX_LINE);
-    if (splitPos == std::string::npos || splitPos == 0) {
-        splitPos = MAX_LINE;
-        line1 = msg.substr(0, splitPos);
-        line2 = msg.substr(splitPos, MAX_LINE);
-    } else {
-        line1 = msg.substr(0, splitPos);
-        line2 = msg.substr(splitPos + 1, MAX_LINE);
-    }
+void panel(int x,int y,int width,Color accent,const std::string& name,
+           bool active,int stones,int wins,int losses,int draws,const std::string& time) {
+    const std::string border="+"+std::string(width-2,'-')+"+";
+    console::WriteAt(x,y,border,accent);
+    auto line=[&](int offset,const std::string& s,Color fg=Color::Black,Color bg=Color::Black){
+        console::WriteAt(x,y+offset,std::string(width,' '));
+        console::WriteAt(x,y+offset,"|",accent);
+        console::WriteAt(x+1,y+offset,std::string(width-2,' '),fg,bg);
+        console::WriteAt(x+2,y+offset,clip(s,width-4),fg,bg);
+        console::WriteAt(x+width-1,y+offset,"|",accent);
+    };
+    line(1,name,accent);
+    line(2,active?"> DANG DEN LUOT":"   ",Color::Black,active?Color::BrightYellow:Color::Black);
+    line(3,"----------------");
+    line(4,"Quan: "+std::to_string(stones));
+    line(5,"Thang: "+std::to_string(wins));
+    line(6,"Thua: "+std::to_string(losses));
+    line(7,"Hoa: "+std::to_string(draws));
+    line(8,time,Color::Black);
+    console::WriteAt(x,y+9,border,accent);
 }
-
-} // namespace
-
-void drawHud(const caro::core::GameState& state, const std::string& message) {
-    const int x = HUD_ORIGIN_X;
-    int y = HUD_ORIGIN_Y;
-
-    const std::string border = "+" + std::string(HUD_INNER_WIDTH, '-') + "+";
-    const int stonesX = rules::countStones(state, core::Cell::X);
-    const int stonesO = rules::countStones(state, core::Cell::O);
-
-    // Viền trên HUD
-    console::GotoXY(x, y++);
-    console::SetColor(console::Color::BrightCyan, console::Color::Black);
-    std::cout << border;
-
-    drawBoxLine(x, y++, "THONG TIN TRAN DAU & THONG KE PHIEN", console::Color::BrightYellow);
-
-    console::GotoXY(x, y++);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << border;
-
-    // Thông tin Người chơi 1 (X)
-    {
-        std::ostringstream oss;
-        oss << "[X] " << std::left << std::setw(20) << state.player1Name.substr(0, 20)
-            << " | Nuoc: " << std::setw(3) << stonesX
-            << " | Thang: " << state.scorePlayer1;
-        drawBoxLine(x, y++, oss.str(), console::Color::BrightRed);
-    }
-
-    // Thông tin Người chơi 2 (O)
-    {
-        std::ostringstream oss;
-        oss << "[O] " << std::left << std::setw(20) << state.player2Name.substr(0, 20)
-            << " | Nuoc: " << std::setw(3) << stonesO
-            << " | Thang: " << state.scorePlayer2;
-        drawBoxLine(x, y++, oss.str(), console::Color::BrightBlue);
-    }
-
-    // Tỉ số hòa & tổng nước đi
-    {
-        std::ostringstream oss;
-        oss << "So van hoa: " << std::setw(4) << state.scoreDraw
-            << " | Tong nuoc di: " << state.moveCount << "/" << (state.rows * state.cols);
-        drawBoxLine(x, y++, oss.str(), console::Color::BrightWhite);
-    }
-
-    // Lượt hiện tại (tô màu nổi bật theo người chơi)
-    console::GotoXY(x, y++);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << "| ";
-    if (state.status == core::GameStatus::Playing) {
-        std::cout << "Luot hien tai: ";
-        if (state.currentTurn == core::Player::PlayerX) {
-            console::SetColor(console::Color::BrightRed, console::Color::Black);
-            const std::string turnTxt = "[X] " + state.player1Name;
-            std::cout << padRight(turnTxt, HUD_INNER_WIDTH - 16);
-        } else {
-            console::SetColor(console::Color::BrightBlue, console::Color::Black);
-            const std::string turnTxt = "[O] " + state.player2Name;
-            std::cout << padRight(turnTxt, HUD_INNER_WIDTH - 16);
-        }
-    } else {
-        console::SetColor(console::Color::BrightGreen, console::Color::Black);
-        const std::string statusTxt = "Ket qua: " + core::statusToString(state.status);
-        std::cout << padRight(statusTxt, HUD_INNER_WIDTH - 1);
-    }
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << "|";
-
-    console::GotoXY(x, y++);
-    std::cout << border;
-
-    // Bảng phím tắt
-    drawBoxLine(x, y++, "PHIM TAT DIEU KHIEN:", console::Color::BrightYellow);
-    drawBoxLine(x, y++, "W/A/S/D (Mui ten): Di chuyen   Enter: Danh co", console::Color::White);
-    drawBoxLine(x, y++, "L: Luu van co      T: Tai van  Esc  : Ve Menu", console::Color::White);
-
-    console::GotoXY(x, y++);
-    console::SetColor(console::Color::Gray, console::Color::Black);
-    std::cout << border;
-
-    // Dòng thông báo trạng thái (2 dòng để hiển thị trọn vẹn lỗi tải / đường dẫn lưu)
-    drawBoxLine(x, y++, "THONG BAO:", console::Color::BrightCyan);
-    std::string msgLine1;
-    std::string msgLine2;
-    const std::string effectiveMsg = message.empty() ? "San sang. Dung W/A/S/D va Enter de danh." : message;
-    splitMessageTwoLines(effectiveMsg, msgLine1, msgLine2);
-    drawBoxLine(x, y++, msgLine1, console::Color::BrightWhite);
-    drawBoxLine(x, y++, msgLine2, console::Color::BrightWhite);
-
-    console::GotoXY(x, y++);
-    console::SetColor(console::Color::BrightCyan, console::Color::Black);
-    std::cout << border << std::flush;
-    console::ResetColor();
 }
-
+void drawHud(const core::GameState& s,const std::string& message) {
+    const auto& l=currentLayout();
+    if(!l.fits || !console::SameSize(l.window,console::GetWindowSize())) return;
+    bool playing=s.status==core::GameStatus::Playing;
+    panel(l.leftX,l.panelY,l.panelWidth,Color::Red,"X: "+s.player1Name,
+          playing && s.currentTurn==core::Player::PlayerX,rules::countStones(s,core::Cell::X),
+          s.scorePlayer1,s.scorePlayer2,s.scoreDraw,clockLabel(s,true));
+    panel(l.rightX,l.panelY,l.panelWidth,Color::Blue,"O: "+s.player2Name,
+          playing && s.currentTurn==core::Player::PlayerO,rules::countStones(s,core::Cell::O),
+          s.scorePlayer2,s.scorePlayer1,s.scoreDraw,clockLabel(s,false));
+    drawPrompt("WASD: Di | Enter: Danh | L: Luu | T: Tai | R: Hang | H: Hoa | P/Esc: Dung",0,Color::Blue);
+    drawPrompt("Nuoc: "+std::to_string(s.moveCount)+"/"+std::to_string(s.rows*s.cols)+"  |  "+
+               (playing?"Luot "+std::string(s.currentTurn==core::Player::PlayerX?"X":"O"):core::statusToString(s.status)),1);
+    drawPrompt(message.empty()?"San sang.":message,2);
+    if(playing) drawPrompt("U: Hoan tac | I: Lich su | V: Xem lai | "+stats::seriesSummary(s),3,Color::Blue);
+}
 } // namespace caro::ui

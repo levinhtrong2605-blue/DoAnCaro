@@ -33,3 +33,17 @@ saves/
 .vscode/
 .DS_Store
 **/.DS_Store
+
+# Additional QA outputs
+layout_tests
+clock_tests
+ai_tests
+history_tests
+__pycache__/
+
+# Pixel Edition
+build_pixel/
+caro_pixel
+pixel_tests
+pixel_settings.dat
+pixel_settings.dat.tmp-*

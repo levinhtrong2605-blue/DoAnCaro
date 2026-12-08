@@ -1,0 +1,6 @@
+Checkpoint 05 based on checkpoint 04 SHA256 2070438b2f8e561da5732567e7c93ae9aef4c07bfb1c25511ac86d3d20f11198
+GNU Make: original 73+430 assertions PASS; layout 72952 PASS; clock 288 PASS; AI 2373 PASS (571 self-play moves); history/series 1506 PASS.
+CMake Release final build: original 503 PASS; layout 72952 PASS (12636 cases); clock 288 PASS; AI 2389 PASS (575 self-play moves); history/series 1506 PASS. Zero failed assertions. AI time budget makes counts variable.
+PTY smoke_terminal PASS; smoke_ai both scenarios PASS; smoke_clock first scenario PASS and second separately PASS after timeout of combined run; smoke_history both scenarios PASS (rerun after final HUD changes).
+GitHub read-only ls-remote: DNS resolution failure; source from prior verified archive.
+Windows not run; no actual Windows compiler or GUI test in this checkpoint.

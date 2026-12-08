@@ -1,0 +1,32 @@
+Checkpoint 07 - Linux release QA
+g++ (Debian 14.2.0-19) 14.2.0
+clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)
+=== test ===
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 310 passed, 0 failed
+4: AI: 2389 passed, 0 failed; 575 self-play moves; max observed search (25 ms budget): 25.182 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+=== clang-test ===
+1: [TV01 Core & Save/Load] Passed: 73, Failed: 0
+1: [TV02 Game Rules & TV04 Stats] Passed: 430, Failed: 0
+2: Layout cases: 12636, fitting: 6078, assertions passed: 72952
+3: Clock/save V2 tests: 310 passed, 0 failed
+4: AI: 2389 passed, 0 failed; 575 self-play moves; max observed search (25 ms budget): 26.141 ms
+5: History/undo/replay/series: 1510 passed, 0 failed
+100% tests passed, 0 tests failed out of 5
+No warnings observed in GCC or Clang build logs.
+Original two test sources match checkpoint 01 SHA-256 byte-for-byte.
+=== POSIX PTY ===
+PASS: menu resize, 13x13 start, move, resize/recover, small-window input guard, save, menu clear, load, exit.
+PASS: hard AI starts as X, occupied-cell guard, alternating turns, save/load human O, resign.
+PASS: medium AI plays O, human X starts, draw offer and result.
+PASS: local undo, history/replay modal resize, V4 save/load, color swap, BO3 clinch and new series.
+PASS: PvE undo removes human move plus AI response; cannot remove AI opening.
+PASS: name and filename input survive resize, backspace, tiny-window recovery, and guarded result controls.
+PASS: real countdown, pause, skip, move, cancel resign/draw, autosave, reload, resign, score idempotence (separate skip scenario).
+PASS: real per-turn timeout loss, next round clock reset, agreed draw, final autosave (separate loss scenario).
+Combined clock runner exceeded tool time limit; each scenario passed when run separately.
+GitHub DNS failed again (git ls-remote exit 128). No Windows compiler/runtime available.
